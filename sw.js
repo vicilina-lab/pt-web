@@ -1,5 +1,5 @@
 // PT offline support: keeps the app and its script library on the phone so PT opens without a connection.
-const CACHE = 'pt-v7';
+const CACHE = 'pt-v8';
 const CORE = [
   './',
   './index.html',
@@ -11,7 +11,7 @@ const CORE = [
 ];
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
@@ -28,7 +28,7 @@ self.addEventListener('fetch', event => {
   // The app page: try the network first so updates arrive, fall back to the saved copy offline.
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(req.url, { cache: 'no-store', credentials: 'same-origin' })
         .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put('./index.html', copy)); return res; })
         .catch(() => caches.match('./index.html'))
     );

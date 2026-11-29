@@ -107,6 +107,16 @@ input::-webkit-date-and-time-value{text-align:left}
 .row.tdur{flex-wrap:nowrap}
 .row.tdur > .field{flex:0 1 128px;min-width:0}
 .row.tdur input{height:42px;min-height:42px}
+::placeholder{color:var(--faint);opacity:.75}
+/* the workout being edited: tinted panel in the form and the matching entry below */
+.edit-form{background:color-mix(in srgb,var(--ovulatory) 11%,var(--surface));border:2px solid var(--ovulatory);border-radius:14px;padding:14px 12px;margin-inline:-6px}
+.edit-head{display:grid;gap:6px;padding-bottom:12px;border-bottom:1px solid color-mix(in srgb,var(--ovulatory) 40%,transparent)}
+.edit-top{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:16px}
+.saved-list{margin:0;padding-left:18px;display:grid;gap:3px;font-size:13.5px;color:var(--muted)}
+.saved-list b{color:var(--ink)}
+.edit-hint{font-size:13.5px}
+.entry.editing{background:color-mix(in srgb,var(--ovulatory) 11%,var(--surface));outline:2px solid var(--ovulatory);outline-offset:2px;border-radius:12px}
+.edit-tag{display:block;font-size:11.5px;font-weight:700;color:var(--ovulatory);text-transform:uppercase;letter-spacing:.04em}
 .wrap{animation:viewin .22s ease-out}
 @keyframes viewin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .fab{position:fixed;right:max(18px,env(safe-area-inset-right,0px));bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:31;width:58px;height:58px;border-radius:50%;border:0;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;box-shadow:0 8px 24px rgba(0,0,0,.28)}
@@ -506,10 +516,18 @@ if (!window.htmPreact) {
 const { html, render, useState, useEffect, useMemo, useRef } = window.htmPreact;
 const WEB = !!window.PT_WEB;
 const STANDALONE = !!(window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
-const PT_VERSION = '21', PT_DATE = '29 Nov 2026';
+const PT_VERSION = '22', PT_DATE = '29 Nov 2026';
 /* iPhone ignores user-scalable=no, so pinch zoom is stopped here as well */
 document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', e => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+// An update never reloads PT while something is typed but not saved: it waits until the entry is saved.
+// Your saved entries live in this device's storage, which an update does not touch.
+let PT_DIRTY = false, PT_PENDING = null;
+document.addEventListener('input', e => { if (e.target && e.target.closest && e.target.closest('main')) PT_DIRTY = true; }, true);
+document.addEventListener('click', e => { if (e.target && e.target.closest && e.target.closest('main [aria-pressed]')) PT_DIRTY = true; }, true);
+const reloadSafely = fn => { if (PT_DIRTY) { PT_PENDING = fn; return; } fn(); };
+const markSaved = () => { PT_DIRTY = false; if (PT_PENDING) { const f = PT_PENDING; PT_PENDING = null; setTimeout(f, 2500); } };
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* not offered */ }
 // Clears the saved app files (not your entries) and loads the newest PT.
 const hardRefresh = async () => {
   try { if ('serviceWorker' in navigator) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); } } catch (e) { /* ignore */ }
@@ -524,7 +542,7 @@ const versionCheck = () => {
     let tried = null; try { tried = sessionStorage.getItem('pt-upd'); } catch (e) { /* ignore */ }
     if (tried === j.v) return;
     try { sessionStorage.setItem('pt-upd', j.v); } catch (e) { /* ignore */ }
-    hardRefresh();
+    reloadSafely(hardRefresh);
   }).catch(() => {});
 };
 if (WEB) { window.addEventListener('load', versionCheck); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') versionCheck(); }); }
@@ -532,7 +550,7 @@ if (WEB && 'serviceWorker' in navigator) {
   // Look for a new version on every start and whenever PT comes back to the front; reload once it is installed.
   const hadSW = !!navigator.serviceWorker.controller;
   let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !reloaded) { reloaded = true; reloadSafely(() => location.reload()); } });
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
       reg.update().catch(() => {});
@@ -665,7 +683,7 @@ const EXERCISES = ['Squat', 'Front squat', 'Overhead squat', 'Snatch', 'Clean an
 const emptyDay = date => ({ date, flow: null, symptoms: [], mood: null, energy: null, sleep: null, note: '', body: null, meals: [], cravings: [], workouts: [] });
 const hasCheckin = d => !!d && (d.mood != null || d.energy != null || d.sleep != null || d.stress != null || d.sleepQ != null || d.steps != null || !!d.pain || (d.symptoms || []).length > 0 || !!d.note);
 const hasBody = d => !!d && !!d.body && Object.values(d.body).some(v => v != null);
-const isEmptyDay = d => !d.flow && d.bbt == null && !d.ovTest && !d.mucus && d.pill == null && !d.pNote && d.h2o == null && d.caffeine == null && !hasCheckin(d) && !hasBody(d) && !(d.meals || []).length && !(d.cravings || []).length && !(d.workouts || []).length;
+const isEmptyDay = d => !d.flow && d.bbt == null && !d.ovTest && !d.mucus && d.pill == null && !d.pNote && d.h2o == null && d.caffeine == null && !(d.supps || []).length && d.suppProtein == null && !hasCheckin(d) && !hasBody(d) && !(d.meals || []).length && !(d.cravings || []).length && !(d.workouts || []).length;
 const weekOf = day => day <= 7 ? 'w1' : day <= 14 ? 'w2' : day <= 21 ? 'w3' : 'w4';
 const sportKey = w => w.sport === 'other' ? 'c:' + slug(w.custom) : w.sport;
 const exampleProfile = today => ({ sex: 'female', birthYear: +today.slice(0, 4) - 30, height: 168, weight: 63, activity: 'light' });
@@ -997,7 +1015,7 @@ const exMode = e => e.mode || ((e.sets || []).some(s => has(s.secs)) ? 'time' : 
 // Circuit exercises are edited as one row (weight and reps or seconds per round); cleanEx repeats it for every round.
 const toEditEx = e => {
   const u = e.unit || UNIT, sets = toEditSets(e.sets, u), mode = exMode(e);
-  if (e.cycle) return { name: e.name || '', unit: u, range: false, cycle: true, rounds: e.rounds || Math.max(1, sets.length), mode, sets: [Object.assign(sets[0] || blankSet(), { warm: false })] };
+  if (e.cycle) return { name: e.name || '', unit: u, range: false, cycle: true, cg: e.cg || 1, rounds: e.rounds || Math.max(1, sets.length), mode, sets: [Object.assign(sets[0] || blankSet(), { warm: false })] };
   return { name: e.name || '', unit: u, mode, ss: !!e.ss, range: (e.sets || []).some(s => has(s.kgTo)), sets: sets.length ? sets : [blankSet()] };
 };
 const cleanEx = exs => exs.map(e => {
@@ -1018,7 +1036,7 @@ const cleanEx = exs => exs.map(e => {
   if (e.ss && !e.cycle) out.ss = true;
   if (e.cycle) {
     const one = sets[0] || { kg: null, kgTo: null, reps: null };
-    Object.assign(out, { cycle: true, rounds: e.rounds || 1, sets: Array.from({ length: e.rounds || 1 }, () => Object.assign({}, one)) });
+    Object.assign(out, { cycle: true, cg: e.cg || 1, rounds: e.rounds || 1, sets: Array.from({ length: e.rounds || 1 }, () => Object.assign({}, one)) });
   }
   return out;
 }).filter(e => e.name);
@@ -1438,7 +1456,7 @@ const BASE_METRICS = [
   { k: 'steps', group: 'Activity', label: 'Steps', unit: '', dec: 0, agg: 'avg', good: 1, get: d => d ? d.steps : null },
   { k: 'h2o', group: 'Food', label: 'Water', unit: 'l', dec: 1, agg: 'avg', good: 1, get: d => d ? d.h2o : null },
   { k: 'caffeine', group: 'Food', label: 'Caffeinated drinks', unit: '', dec: 1, agg: 'avg', good: 0, get: d => d ? d.caffeine : null },
-  { k: 'protein', group: 'Food', label: 'Protein', unit: 'g', dec: 0, agg: 'avg', good: 1, get: d => d && (d.meals || []).some(m => m.protein != null) ? sum(d.meals.map(m => m.protein || 0)) : null },
+  { k: 'protein', group: 'Food', label: 'Protein', unit: 'g', dec: 0, agg: 'avg', good: 1, get: d => dayProtein(d) },
   { k: 'bbt', group: 'Cycle', label: 'Basal body temperature', unit: '°C', dec: 2, agg: 'avg', good: 0, get: d => d ? d.bbt : null },
 ];
 function metricList(S, A, book) {
@@ -1774,15 +1792,15 @@ function ProfileForm({ initial, onSave, onExample, inSettings, busy }) {
     <div class="field"><span class="lbl">Sex <span class="opt">for calorie estimates; female also switches on cycle tracking</span></span>
       <${Chips} items=${[{ k: 'female', label: 'Female' }, { k: 'male', label: 'Male' }]} value=${sex} onChange=${setSex}/></div>
     <div class="row">
-      <div class="field"><label class="lbl" for="pf-by">Birth year</label><input id="pf-by" type="number" inputmode="numeric" min=${yearNow - 100} max=${yearNow - 12} placeholder="1995" value=${by} onInput=${e => setBy(e.target.value)}/></div>
-      <div class="field"><label class="lbl" for="pf-h">Height <span class="opt">cm</span></label><input id="pf-h" type="number" inputmode="decimal" min="120" max="230" placeholder="168" value=${h} onInput=${e => setH(e.target.value)}/></div>
-      <div class="field"><label class="lbl" for="pf-w">Weight <span class="opt">kg</span></label><input id="pf-w" type="number" inputmode="decimal" step="0.1" min="30" max="250" placeholder="63" value=${w} onInput=${e => setW(e.target.value)}/></div>
+      <div class="field"><label class="lbl" for="pf-by">Birth year</label><input id="pf-by" type="number" inputmode="numeric" min=${yearNow - 100} max=${yearNow - 12} placeholder="e.g. 1995" value=${by} onInput=${e => setBy(e.target.value)}/></div>
+      <div class="field"><label class="lbl" for="pf-h">Height <span class="opt">cm</span></label><input id="pf-h" type="number" inputmode="decimal" min="120" max="230" placeholder="e.g. 168" value=${h} onInput=${e => setH(e.target.value)}/></div>
+      <div class="field"><label class="lbl" for="pf-w">Weight <span class="opt">kg</span></label><input id="pf-w" type="number" inputmode="decimal" step="0.1" min="30" max="250" placeholder="e.g. 63" value=${w} onInput=${e => setW(e.target.value)}/></div>
     </div>
     <div class="field" role="group" aria-labelledby="pf-act"><span class="lbl" id="pf-act">Everyday activity <span class="opt">outside your workouts, which you log separately</span></span>
       <div class="opts">${ACTIVITY.map(a => html`<button type="button" class="opt-card" aria-pressed=${act === a.k ? 'true' : 'false'} onClick=${() => setAct(a.k)}><b>${a.label}</b><span>${a.sub}</span></button>`)}</div></div>
     <label class="switch"><input type="checkbox" checked=${knowKc} onChange=${e => setKnowKc(e.target.checked)}/>I know my calorie estimate</label>
     ${knowKc ? html`<div class="row"><div class="field"><label class="lbl" for="pf-kc">Calories you burn on a day without training <span class="opt">kcal</span></label>
-        <input id="pf-kc" type="number" inputmode="numeric" min="800" max="6000" step="10" placeholder="1900" value=${kc} onInput=${e => setKc(e.target.value)}/></div></div>
+        <input id="pf-kc" type="number" inputmode="numeric" min="800" max="6000" step="10" placeholder="e.g. 1900" value=${kc} onInput=${e => setKc(e.target.value)}/></div></div>
       <p class="hint">For example from a fitness watch, a smart scale or a nutrition coach. PT uses your number instead of its own formula and adds your workouts on top.</p>` : null}
     ${sex === 'female' && !inSettings ? html`<div class="sub">
       <h3>Your cycle</h3>
@@ -2006,7 +2024,7 @@ function GoalEditor({ book, days, onSave, onCancel }) {
         <optgroup label="All exercises (A–Z)">${book.allEx.map(n => html`<option value=${n}>${n}</option>`)}</optgroup></select></div>` : null}
     <div class="row al-top">
       <div class="field"><label class="lbl" for="gl-t">${kind === 'weekly' ? 'Workouts a week' : kind === 'lift' ? 'Target weight (' + unit + ')' : 'Target body weight (kg)'}</label>
-        <input id="gl-t" type="number" inputmode="decimal" min="0" step=${kind === 'weekly' ? 1 : 0.5} value=${target} onInput=${e => setTarget(e.target.value)} placeholder=${kind === 'weekly' ? '4' : kind === 'lift' ? '70' : '60'}/></div>
+        <input id="gl-t" type="number" inputmode="decimal" min="0" step=${kind === 'weekly' ? 1 : 0.5} value=${target} onInput=${e => setTarget(e.target.value)} placeholder=${'e.g. ' + (kind === 'weekly' ? '4' : kind === 'lift' ? '70' : '60')}/></div>
       ${kind === 'lift' ? html`<div class="field"><span class="lbl">Unit</span><${UnitSwitch} value=${unit} onChange=${setUnit}/></div>` : null}
       ${kind !== 'weekly' ? html`<div class="field"><label class="lbl" for="gl-by">By <span class="opt">optional</span></label><input id="gl-by" type="date" value=${by} onInput=${e => setBy(e.target.value)}/></div>` : null}
     </div>
@@ -2335,6 +2353,9 @@ function MultiChips({ items, value, onChange, add }) {
   </div>`;
 }
 
+const SUPPS = ['Protein shake', 'Protein bar', 'Creatine', 'Vitamin D', 'Iron', 'Magnesium', 'Omega-3', 'Multivitamin', 'Electrolytes', 'Collagen', 'Pre-workout'].map(l => ({ k: slug(l), label: l }));
+const suppLabel = (k, book) => ((book && book.supps) || SUPPS).concat(SUPPS).find(s => s.k === k)?.label || k.replace(/^c:/, '').replace(/-/g, ' ');
+const dayProtein = d => { if (!d) return null; const m = (d.meals || []).filter(x => x.protein != null); if (!m.length && d.suppProtein == null) return null; return sum(m.map(x => x.protein)) + (d.suppProtein || 0); };
 const STRESS = ['Calm', 'Low', 'Some', 'High', 'Very high'];
 const SLEEPQ = ['Poor', 'Light', 'Okay', 'Good', 'Deep'];
 const PAIN_LEVEL = ['Niggle', 'Sore', 'Painful'];
@@ -2381,7 +2402,7 @@ function CheckinForm({ day, saveDay, toast, readOnly, female, book }) {
       <h3>Sleep</h3>
       <div class="row">
         <div class="field"><label class="lbl" for="ci-sleep">Hours last night</label>
-          <input id="ci-sleep" type="number" inputmode="decimal" min="0" max="16" step="0.5" value=${sleep} onInput=${e => setSleep(e.target.value)} placeholder="7.5"/></div>
+          <input id="ci-sleep" type="number" inputmode="decimal" min="0" max="16" step="0.5" value=${sleep} onInput=${e => setSleep(e.target.value)} placeholder="e.g. 7.5"/></div>
         <div class="field"><label class="lbl" for="ci-bed">Went to bed</label>
           <input id="ci-bed" type="time" value=${bed} onInput=${e => setBed(e.target.value)}/></div>
       </div>
@@ -2389,7 +2410,7 @@ function CheckinForm({ day, saveDay, toast, readOnly, female, book }) {
     </div>
     <div class="row">
       <div class="field"><label class="lbl" for="ci-steps">Steps <span class="opt">from your phone or watch</span></label>
-        <input id="ci-steps" type="number" inputmode="numeric" min="0" step="100" value=${steps} onInput=${e => setSteps(e.target.value)} placeholder="8000"/></div>
+        <input id="ci-steps" type="number" inputmode="numeric" min="0" step="100" value=${steps} onInput=${e => setSteps(e.target.value)} placeholder="e.g. 8000"/></div>
     </div>
     <p class="hint">Steps make the everyday calorie estimate follow your actual day instead of your usual activity level.</p>
     <div class="field"><span class="lbl">Symptoms <span class="opt">optional</span></span>
@@ -2432,16 +2453,16 @@ function BodyForm({ day, saveDay, toast, readOnly, last }) {
   return html`<div class="stack">
     <div class="row">
       <div class="field"><label class="lbl" for="bd-w">Body weight <span class="opt">kg</span></label>
-        <input id="bd-w" type="number" inputmode="decimal" step="0.1" min="25" max="300" value=${v.weight} onInput=${e => set('weight', e.target.value)} placeholder=${lb.weight ? String(lb.weight) : '63.0'}/></div>
+        <input id="bd-w" type="number" inputmode="decimal" step="0.1" min="25" max="300" value=${v.weight} onInput=${e => set('weight', e.target.value)} placeholder=${lb.weight ? 'last ' + lb.weight : 'e.g. 63.0'}/></div>
     </div>
     ${lastLine ? html`<p class="hint">Last entry (${fmtShort(last.date)}): ${lastLine}. Weigh yourself at the same time of day, ideally in the morning, so days compare.</p>` : html`<p class="hint">Weigh yourself at the same time of day, ideally in the morning, so days compare.</p>`}
     <div class="sub">
       <h3>Recovery <span class="opt">from your watch, optional</span></h3>
       <div class="row">
         <div class="field"><label class="lbl" for="bd-rhr">Resting heart rate <span class="opt">bpm</span></label>
-          <input id="bd-rhr" type="number" inputmode="numeric" min="25" max="150" step="1" value=${v.rhr} onInput=${e => set('rhr', e.target.value)} placeholder=${lb.rhr ? String(lb.rhr) : '58'}/></div>
+          <input id="bd-rhr" type="number" inputmode="numeric" min="25" max="150" step="1" value=${v.rhr} onInput=${e => set('rhr', e.target.value)} placeholder=${lb.rhr ? 'last ' + lb.rhr : 'e.g. 58'}/></div>
         <div class="field"><label class="lbl" for="bd-hrv">HRV <span class="opt">ms</span></label>
-          <input id="bd-hrv" type="number" inputmode="numeric" min="1" max="300" step="1" value=${v.hrv} onInput=${e => set('hrv', e.target.value)} placeholder=${lb.hrv ? String(lb.hrv) : '55'}/></div>
+          <input id="bd-hrv" type="number" inputmode="numeric" min="1" max="300" step="1" value=${v.hrv} onInput=${e => set('hrv', e.target.value)} placeholder=${lb.hrv ? 'last ' + lb.hrv : 'e.g. 55'}/></div>
       </div>
       <p class="hint">A resting heart rate above your usual, or an HRV below it, is often the first sign of fatigue, illness or a hard week. Measure the same way each morning.</p>
     </div>
@@ -2449,7 +2470,7 @@ function BodyForm({ day, saveDay, toast, readOnly, last }) {
     ${open ? html`<div class="sub">
       <p class="hint">From a smart scale or a body scan. Fill in what you have.</p>
       <div class="row">${BODY_FIELDS.map(f => html`<div class="field"><label class="lbl" for=${'bd-' + f.k}>${f.label} <span class="opt">${f.unit}</span></label>
-        <input id=${'bd-' + f.k} type="number" inputmode="decimal" step=${f.step} min="0" value=${v[f.k]} onInput=${e => set(f.k, e.target.value)} placeholder=${lb[f.k] != null ? String(lb[f.k]) : ''}/></div>`)}</div>
+        <input id=${'bd-' + f.k} type="number" inputmode="decimal" step=${f.step} min="0" value=${v[f.k]} onInput=${e => set(f.k, e.target.value)} placeholder=${lb[f.k] != null ? 'last ' + lb[f.k] : ''}/></div>`)}</div>
     </div>` : null}
     ${err ? html`<p class="err">${err}</p>` : null}
     <div><button class="btn" disabled=${readOnly} onClick=${save}>Save body values</button></div>
@@ -2502,7 +2523,7 @@ function PeriodForm({ day, saveDay, toast, readOnly, model, np, book }) {
       ${HORMONAL.includes(contra) ? html`<p class="hint">You use hormonal contraception (Settings, Cycle). It evens out the hormone swings, so PT treats phase patterns as rough guides.</p>` : null}
       <div class="row">
         <div class="field"><label class="lbl" for="pe-bbt">Basal body temperature <span class="opt">°C, on waking</span></label>
-          <input id="pe-bbt" type="number" inputmode="decimal" min="34.5" max="39" step="0.01" value=${bbt} onInput=${e => setBbt(e.target.value)} placeholder="36.45"/></div>
+          <input id="pe-bbt" type="number" inputmode="decimal" min="34.5" max="39" step="0.01" value=${bbt} onInput=${e => setBbt(e.target.value)} placeholder="e.g. 36.45"/></div>
       </div>
       <div class="field"><span class="lbl">Ovulation test</span><${Chips} items=${OVTEST} value=${ov} onChange=${k => setOv(ov === k ? null : k)}/></div>
       <div class="field"><span class="lbl">Cervical mucus</span><${Chips} items=${MUCUS} value=${mucus} onChange=${k => setMucus(mucus === k ? null : k)}/></div>
@@ -2535,7 +2556,14 @@ function DietForm({ day, date, saveDay, toast, readOnly, en, book }) {
     Object.assign(d, { h2o: w == null ? null : clamp(w, 0, 10), caffeine: c == null ? null : Math.round(clamp(c, 0, 20)), lastCaffeine: c ? (cafT || null) : null });
     if (await saveDay(d)) toast('Drinks saved');
   };
-  const protDay = (day.meals || []).some(m => m.protein != null) ? sum((day.meals || []).map(m => m.protein || 0)) : null;
+  const protDay = dayProtein(day);
+  const [supps, setSupps] = useState(day.supps || []);
+  const [sProt, setSProt] = useState(day.suppProtein == null ? '' : String(day.suppProtein));
+  const saveSupps = async () => {
+    const d = clone(day), p = num(sProt);
+    Object.assign(d, { supps: supps.length ? supps : null, suppProtein: p == null ? null : Math.round(clamp(p, 0, 300)) });
+    if (await saveDay(d)) toast('Supplements saved');
+  };
   const [err, setErr] = useState(''); const [cErr, setCErr] = useState('');
   const presets = PORTIONS[type === 'snack' || type === 'drink' ? 'snack' : 'meal'];
   const addMeal = async () => {
@@ -2561,12 +2589,12 @@ function DietForm({ day, date, saveDay, toast, readOnly, en, book }) {
     <div class="field"><span class="lbl">Size <span class="opt">fills in a typical estimate you can change</span></span>
       <div class="chips">${presets.map(([l, k]) => html`<button type="button" class="chip" aria-pressed=${num(kcal) === k ? 'true' : 'false'} onClick=${() => setKcal(String(k))}>${l} · ${k}</button>`)}</div></div>
     <div class="row">
-      <div class="field"><label class="lbl" for="dt-kcal">Calories <span class="opt">estimate, kcal</span></label><input id="dt-kcal" type="number" inputmode="numeric" min="0" step="10" value=${kcal} onInput=${e2 => setKcal(e2.target.value)} placeholder="600"/></div>
+      <div class="field"><label class="lbl" for="dt-kcal">Calories <span class="opt">estimate, kcal</span></label><input id="dt-kcal" type="number" inputmode="numeric" min="0" step="10" value=${kcal} onInput=${e2 => setKcal(e2.target.value)} placeholder="e.g. 600"/></div>
       <div class="field"><label class="lbl" for="dt-time">Time</label><input id="dt-time" type="time" value=${time} onInput=${e2 => setTime(e2.target.value)}/></div>
     </div>
     <div class="field"><label class="lbl" for="dt-note">What was it? <span class="opt">optional</span></label><input id="dt-note" value=${note} onInput=${e2 => setNote(e2.target.value)} placeholder="e.g. pasta with salmon"/></div>
     <div class="row">
-      <div class="field"><label class="lbl" for="dt-prot">Protein <span class="opt">grams, optional</span></label><input id="dt-prot" type="number" inputmode="numeric" min="0" step="5" value=${prot} onInput=${e2 => setProt(e2.target.value)} placeholder="30"/></div>
+      <div class="field"><label class="lbl" for="dt-prot">Protein <span class="opt">grams, optional</span></label><input id="dt-prot" type="number" inputmode="numeric" min="0" step="5" value=${prot} onInput=${e2 => setProt(e2.target.value)} placeholder="e.g. 30"/></div>
     </div>
     ${err ? html`<p class="err">${err}</p>` : null}
     <div><button class="btn" disabled=${readOnly} onClick=${addMeal}>Add ${ML[type].label.toLowerCase()}</button></div>
@@ -2579,12 +2607,23 @@ function DietForm({ day, date, saveDay, toast, readOnly, en, book }) {
     <div class="sub">
       <h3>Water and caffeine</h3>
       <div class="row">
-        <div class="field"><label class="lbl" for="dt-h2o">Water <span class="opt">litres</span></label><input id="dt-h2o" type="number" inputmode="decimal" min="0" max="10" step="0.25" value=${h2o} onInput=${e2 => setH2o(e2.target.value)} placeholder="2"/></div>
-        <div class="field"><label class="lbl" for="dt-caf">Coffee, tea, energy drinks <span class="opt">cups</span></label><input id="dt-caf" type="number" inputmode="numeric" min="0" max="20" step="1" value=${caf} onInput=${e2 => setCaf(e2.target.value)} placeholder="2"/></div>
-        <div class="field"><label class="lbl" for="dt-caft">Last one at</label><input id="dt-caft" type="time" value=${cafT} onInput=${e2 => setCafT(e2.target.value)}/></div>
+        <div class="field"><label class="lbl" for="dt-h2o">Water <span class="opt">litres</span></label><input id="dt-h2o" type="number" inputmode="decimal" min="0" max="10" step="0.25" value=${h2o} onInput=${e2 => setH2o(e2.target.value)} placeholder="e.g. 2"/></div>
+        <div class="field"><label class="lbl" for="dt-caf">Coffee, tea, energy drinks <span class="opt">cups</span></label><input id="dt-caf" type="number" inputmode="numeric" min="0" max="20" step="1" value=${caf} onInput=${e2 => setCaf(e2.target.value)} placeholder="e.g. 2"/></div>
+        <div class="field"><label class="lbl" for="dt-caft">Last caffeine intake at</label><input id="dt-caft" type="time" value=${cafT} onInput=${e2 => setCafT(e2.target.value)}/></div>
       </div>
       <p class="hint">Caffeine after mid-afternoon often shortens deep sleep. PT sets your last cup against your sleep quality.</p>
       <div><button class="btn ghost" disabled=${readOnly} onClick=${saveDrinks}>Save drinks</button></div>
+    </div>
+    <div class="sub">
+      <h3>Supplements</h3>
+      <div class="field"><span class="lbl">What did you take? <span class="opt">tap all that apply</span></span>
+        <${MultiChips} items=${book && book.supps ? book.supps : SUPPS} value=${supps} onChange=${setSupps}
+          add=${book && book.addSupp ? html`<${AddChip} label="New supplement" placeholder="e.g. Zinc" readOnly=${readOnly} onAdd=${async t => { const k = await book.addSupp(t); if (k) setSupps(v => v.includes(k) ? v : v.concat(k)); return !!k; }}/>` : null}/></div>
+      <div class="row">
+        <div class="field" style="max-width:240px"><label class="lbl" for="dt-sprot">Protein from supplements <span class="opt">grams</span></label><input id="dt-sprot" type="number" inputmode="numeric" min="0" step="5" value=${sProt} onInput=${e2 => setSProt(e2.target.value)} placeholder="e.g. 25"/></div>
+      </div>
+      <p class="hint">Shakes and bars count toward your protein for the day.</p>
+      <div><button class="btn ghost" disabled=${readOnly} onClick=${saveSupps}>Save supplements</button></div>
     </div>
     <div class="sub">
       <h3>Craving</h3>
@@ -2746,33 +2785,40 @@ function ExerciseEditor({ exs, setExs, history, date, book, onAddExercise, lastS
   }) || (book.setUnit && book.setUnit(u));
   const setMode = (i, m) => upd(i, x => { x.mode = m; return x; });
   const blank = !exs.some(e => e.name);
-  // Circuit: every exercise in the box once, then the next round. Weight and reps (or seconds) are entered once.
+  // Circuits: every exercise in a circuit once, then the next round. Weight and reps (or seconds) are entered once.
+  // A workout can hold several circuits; each exercise carries its circuit number in cg.
+  const cgOf = e => e.cg || 1;
   const circ = exs.map((e, i) => [e, i]).filter(([e]) => e.cycle);
   const solo = exs.map((e, i) => [e, i]).filter(([e]) => !e.cycle);
+  const groups = [...new Set(circ.map(([e]) => cgOf(e)))].sort((a, b) => a - b);
   const cOn = circ.length > 0;
-  const rounds = cOn ? circ[0][0].rounds || 3 : 3;
-  const setRounds = n => setExs(list => list.map(e => e.cycle ? Object.assign(clone(e), { rounds: Math.max(1, Math.min(20, n)) }) : e));
+  const cName = g => groups.length > 1 ? 'Circuit ' + (groups.indexOf(g) + 1) : 'Circuit';
+  const roundsOf = g => { const f = circ.find(([e]) => cgOf(e) === g); return f ? f[0].rounds || 3 : 3; };
+  const setRounds = (g, n) => setExs(list => list.map(e => e.cycle && cgOf(e) === g ? Object.assign(clone(e), { rounds: Math.max(1, Math.min(20, n)) }) : e));
+  const asCirc = (e, g, r) => Object.assign(clone(e), { cycle: true, cg: g, ss: false, rounds: r, range: false, sets: [Object.assign(blankSet(), e.sets.find(s => !s.warm) || e.sets[0] || {}, { warm: false })] });
+  const unCirc = e => { const x = Object.assign(clone(e), { cycle: false, sets: Array.from({ length: e.rounds || 1 }, () => Object.assign({}, e.sets[0])) }); delete x.cg; delete x.rounds; return x; };
   const circuitOn = on => setExs(list => {
     if (on) {
       const named = list.filter(e => e.name);
-      const base = named.length ? named : [newEx()];
-      return base.map(e => Object.assign(clone(e), { cycle: true, ss: false, rounds: 3, range: false, sets: [Object.assign(blankSet(), e.sets.find(s => !s.warm) || e.sets[0] || {}, { warm: false })] }));
+      return (named.length ? named : [newEx()]).map(e => asCirc(e, 1, 3));
     }
-    return list.map(e => e.cycle ? Object.assign(clone(e), { cycle: false, sets: Array.from({ length: e.rounds || 1 }, () => Object.assign({}, e.sets[0])) }) : e);
+    return list.map(e => e.cycle ? unCirc(e) : e);
   });
-  const toCircuit = i => upd(i, x => Object.assign(x, { cycle: true, ss: false, rounds, range: false, sets: [Object.assign(blankSet(), x.sets.find(s => !s.warm) || x.sets[0] || {}, { warm: false })] }));
-  const outOfCircuit = i => upd(i, x => Object.assign(x, { cycle: false, sets: Array.from({ length: x.rounds || 1 }, () => Object.assign({}, x.sets[0])) }));
+  const addCircuit = () => { const g = (groups.length ? Math.max(...groups) : 0) + 1; setExs(list => list.concat(newEx({ cycle: true, cg: g, rounds: 3 }))); };
+  const splitCircuit = g => setExs(list => list.map(e => e.cycle && cgOf(e) === g ? unCirc(e) : e));
+  const toCircuit = (i, g) => upd(i, x => asCirc(x, g, roundsOf(g)));
+  const outOfCircuit = i => upd(i, x => unCirc(x));
   const val = (i, k) => e => { const v = e.target.value; upd(i, x => { x.sets[0][k] = v; return x; }); };
 
-  const circuitBox = html`<div class="ex cyc">
+  const circuitBox = g => { const rounds = roundsOf(g), rows = circ.filter(([e]) => cgOf(e) === g); return html`<div class="ex cyc" key=${'cg' + g}>
     <div class="cyc-head">
-      <b>Circuit</b>
-      <span class="stepper" role="group" aria-label="Number of rounds">
-        <button type="button" aria-label="One round less" onClick=${() => setRounds(rounds - 1)}>−</button>
+      <b>${cName(g)}</b>
+      <span class="stepper" role="group" aria-label=${'Number of rounds in ' + cName(g)}>
+        <button type="button" aria-label="One round less" onClick=${() => setRounds(g, rounds - 1)}>−</button>
         <span aria-live="polite">${plural(rounds, 'round')}</span>
-        <button type="button" aria-label="One round more" onClick=${() => setRounds(rounds + 1)}>+</button></span>
+        <button type="button" aria-label="One round more" onClick=${() => setRounds(g, rounds + 1)}>+</button></span>
     </div>
-    ${circ.map(([ex, i], n) => { const T = ex.mode === 'time'; const nm = ex.name || 'this exercise'; return html`<div class="crow">
+    ${rows.map(([ex, i], n) => { const T = ex.mode === 'time'; const nm = ex.name || 'this exercise'; return html`<div class="crow">
       <div class="ex-top">
         <span class="cno">${n + 1}</span>
         <${ExercisePicker} value=${ex.name} book=${book} onAddExercise=${onAddExercise} onChange=${v => upd(i, x => { x.name = v; return x; })}/>
@@ -2780,23 +2826,28 @@ function ExerciseEditor({ exs, setExs, history, date, book, onAddExercise, lastS
       </div>
       <div class="switches"><${UnitSwitch} value=${ex.unit || 'kg'} onChange=${u => setUnit(i, u)} label=${'Weight unit for ' + nm}/><${ModeSwitch} value=${ex.mode} onChange=${m => setMode(i, m)} label=${'Reps or time for ' + nm}/></div>
       <div class="cfields">
-        <label class="mini-f"><span>Weight (${ex.unit || 'kg'})</span><input type="number" inputmode="decimal" min="0" step=${ex.unit === 'lb' ? 1 : 0.5} value=${ex.sets[0].kg} onInput=${val(i, 'kg')} placeholder="–"/></label>
-        ${T ? html`<label class="mini-f"><span>Seconds</span><input type="number" inputmode="numeric" min="0" step="5" value=${ex.sets[0].secs} onInput=${val(i, 'secs')} placeholder="30"/></label>`
-          : html`<label class="mini-f"><span>Reps</span><input type="number" inputmode="numeric" min="0" step="1" value=${ex.sets[0].reps} onInput=${val(i, 'reps')} placeholder="10"/></label>`}
+        <label class="mini-f"><span>Weight (${ex.unit || 'kg'})</span><input type="number" inputmode="decimal" min="0" step=${ex.unit === 'lb' ? 1 : 0.5} value=${ex.sets[0].kg} onInput=${val(i, 'kg')} placeholder="e.g. 20"/></label>
+        ${T ? html`<label class="mini-f"><span>Seconds</span><input type="number" inputmode="numeric" min="0" step="5" value=${ex.sets[0].secs} onInput=${val(i, 'secs')} placeholder="e.g. 30"/></label>`
+          : html`<label class="mini-f"><span>Reps</span><input type="number" inputmode="numeric" min="0" step="1" value=${ex.sets[0].reps} onInput=${val(i, 'reps')} placeholder="e.g. 10"/></label>`}
       </div>
-      <button type="button" class="linkbtn small" onClick=${() => outOfCircuit(i)}>Take out of the circuit</button>
+      <div class="switches">
+        <button type="button" class="linkbtn small" onClick=${() => outOfCircuit(i)}>Take out of the circuit</button>
+        ${groups.filter(h => h !== g).map(h => html`<button type="button" class="linkbtn small" onClick=${() => toCircuit(i, h)}>Move to ${cName(h).toLowerCase()}</button>`)}
+      </div>
     </div>`; })}
-    <div class="ex-tools"><button type="button" class="btn ghost small" onClick=${() => setExs(list => list.concat(newEx({ cycle: true, rounds })))}><${Icon} n="plus"/>Add exercise to the circuit</button>
-      <button type="button" class="btn ghost small" onClick=${openTimer}><${Icon} n="clock"/>Rest timer</button></div>
-  </div>`;
+    <div class="ex-tools"><button type="button" class="btn ghost small" onClick=${() => setExs(list => list.concat(newEx({ cycle: true, cg: g, rounds })))}><${Icon} n="plus"/>Add exercise to ${groups.length > 1 ? cName(g).toLowerCase() : 'the circuit'}</button>
+      <button type="button" class="btn ghost small" onClick=${openTimer}><${Icon} n="clock"/>Rest timer</button>
+      <button type="button" class="linkbtn small" onClick=${() => splitCircuit(g)}>Undo this circuit</button></div>
+  </div>`; };
 
   return html`<div class="stack">
     <div class="cyc-switch">
       <label class="switch small"><input type="checkbox" checked=${cOn} onChange=${e => circuitOn(e.target.checked)}/>Circuit</label>
-      <span class="caption">All exercises in the circuit one after another, then the next round. You enter weight and reps or time once.</span>
+      <span class="caption">All exercises in a circuit one after another, then the next round. You enter weight and reps or time once. A workout can have several circuits.</span>
     </div>
     ${lastSession && blank ? html`<div><button type="button" class="btn ghost small" onClick=${() => setExs(lastSession.w.exercises.map(toEditEx))}>Start from your last ${book.name(sportKey(lastSession.w)).toLowerCase()} session (${fmtShort(lastSession.date)})</button></div>` : null}
-    ${cOn ? circuitBox : null}
+    ${cOn ? groups.map(circuitBox) : null}
+    ${cOn ? html`<div><button type="button" class="btn ghost small" onClick=${addCircuit}><${Icon} n="plus"/>Add another circuit</button></div>` : null}
     ${solo.map(([ex, i], n) => {
       const prev = last(ex.name);
       const R = !!ex.range, T = ex.mode === 'time';
@@ -2813,7 +2864,7 @@ function ExerciseEditor({ exs, setExs, history, date, book, onAddExercise, lastS
         ${prev ? html`<p class="hint">Last time (${fmtShort(prev.date)}): ${prev.sets.map(s => fmtSetLong(s, U)).join(', ')}
           ${' '}<button type="button" class="linkbtn" onClick=${() => upd(i, x => { x.sets = toEditSets(prev.sets, U); x.range = x.range || prev.sets.some(s => has(s.kgTo)); if (prev.sets.some(s => has(s.secs))) x.mode = 'time'; return x; })}>Copy</button></p>` : null}
         <div class="switches"><${UnitSwitch} value=${U} onChange=${u => setUnit(i, u)} label=${'Weight unit for ' + (ex.name || 'this exercise')}/><${ModeSwitch} value=${ex.mode} onChange=${m => setMode(i, m)} label=${'Reps or time for ' + (ex.name || 'this exercise')}/>
-          ${cOn ? html`<button type="button" class="linkbtn small" onClick=${() => toCircuit(i)}>Add to the circuit</button>` : null}</div>
+          ${groups.map(g => html`<button type="button" class="linkbtn small" onClick=${() => toCircuit(i, g)}>Add to ${groups.length > 1 ? cName(g).toLowerCase() : "the circuit"}</button>`)}</div>
         <div class=${'sets' + (R ? ' range' : '')}>
           <span class="h">Set</span>${R ? html`<span class="h">From ${U}</span><span class="h">To ${U}</span>` : html`<span class="h">Weight (${U})</span>`}<span class="h">${T ? 'Seconds' : 'Reps'}</span><span></span>
           ${ex.sets.map((s, k) => html`
@@ -2836,7 +2887,7 @@ function ExerciseEditor({ exs, setExs, history, date, book, onAddExercise, lastS
         ${nextSolo && !(prevSolo && prevSolo[0].ss) ? html`<label class="switch small"><input type="checkbox" checked=${!!ex.ss} onChange=${e => { const on = e.target.checked; upd(i, x => { x.ss = on; return x; }); }}/>Superset with the next exercise</label>` : null}
       </div>`;
     })}
-    <div><button type="button" class="btn ghost" onClick=${() => setExs(list => list.concat(newEx()))}><${Icon} n="plus"/>${cOn ? 'Add exercise outside the circuit' : 'Add exercise'}</button></div>
+    <div><button type="button" class="btn ghost" onClick=${() => setExs(list => list.concat(newEx()))}><${Icon} n="plus"/>${cOn ? 'Add exercise outside the circuits' : 'Add exercise'}</button></div>
     ${timer ? html`<${RestTimer} book=${book} onClose=${() => setTimer(false)}/>` : null}
   </div>`;
 }
@@ -2911,7 +2962,7 @@ function TemplateEditor({ tpl, initial, book, history, date, onAddExercise, onAd
     <h3>${tpl ? 'Edit "' + tpl.name + '"' : 'Set up a workout'}</h3>
     <div class="row">
       <div class="field"><label class="lbl" for="tp-name">Name</label><input id="tp-name" value=${name} onInput=${e => setName(e.target.value)} placeholder="e.g. Weightlifting"/></div>
-      <div class="field"><label class="lbl" for="tp-dur">Usual duration <span class="opt">min, optional</span></label><input id="tp-dur" type="number" inputmode="numeric" min="0" step="5" value=${dur} onInput=${e => setDur(e.target.value)} placeholder="60"/></div>
+      <div class="field"><label class="lbl" for="tp-dur">Usual duration <span class="opt">min, optional</span></label><input id="tp-dur" type="number" inputmode="numeric" min="0" step="5" value=${dur} onInput=${e => setDur(e.target.value)} placeholder="e.g. 60"/></div>
     </div>
     <${SportChips} book=${book} value=${sport} onChange=${setSport} onAddSport=${onAddSport}/>
     <div class="field"><span class="lbl">Exercises <span class="opt">with your usual sets, reps and weights</span></span>
@@ -2946,6 +2997,24 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
   const [whatRpe, setWhatRpe] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  // Unsaved input survives a reload or an update: kept as a draft per day and workout until it is saved or cancelled.
+  const draftKey = 'pt-draft-wo-' + date + '-' + (ex0 ? ex0.id : 'new');
+  const snap = { sport, tplId, time, noTime, duration, rating, rpe, kcalOwn, kcalMode, note, exs, showEx };
+  const snapJ = JSON.stringify(snap);
+  const initJ = useRef(null);
+  const [restored, setRestored] = useState(false);
+  const dropDraft = () => { try { localStorage.removeItem(draftKey); } catch (e) { /* storage blocked */ } };
+  const applySnap = s => { setSport(s.sport); setTplId(s.tplId); setTime(s.time); setNoTime(s.noTime); setDuration(s.duration); setRating(s.rating); setRpe(s.rpe); setKcalOwn(s.kcalOwn); setKcalMode(s.kcalMode); setNote(s.note); setExs(s.exs); setShowEx(s.showEx); };
+  useEffect(() => {
+    initJ.current = snapJ;
+    const d = lsGet(draftKey, null);
+    if (d && d.v && Array.isArray(d.v.exs)) { applySnap(d.v); setRestored(true); }
+  }, []);
+  useEffect(() => {
+    if (initJ.current == null) return;
+    if (snapJ === initJ.current) dropDraft(); else lsSet(draftKey, { v: snap, at: Date.now() });
+  }, [snapJ]);
+  const discardDraft = () => { dropDraft(); applySnap(JSON.parse(initJ.current)); setRestored(false); };
   const kg = en.weightOn(date);
   const est = en.estimate({ sport, duration: num(duration), rpe }, kg, date);
   const tpl = templates.find(t => t.id === tplId) || null;
@@ -2990,11 +3059,34 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
       const nb = exBest(ex), pb = prev.reduce((a, x) => { const b = exBest({ sets: x.sets }); return { kg: Math.max(a.kg, b.kg), rm: Math.max(a.rm, b.rm) }; }, { kg: 0, rm: 0 });
       return (nb.kg && nb.kg > pb.kg + 0.01) || (nb.rm && nb.rm > pb.rm + 0.01);
     }).map(e => e.name);
-    if (ok) { toast((ex0 ? 'Workout updated' : 'Workout saved') + (prs.length ? '. New best: ' + prs.join(', ') + '!' : '')); done(); }
+    if (ok) { dropDraft(); initJ.current = null; toast((ex0 ? 'Workout updated' : 'Workout saved') + (prs.length ? '. New best: ' + prs.join(', ') + '!' : '')); done(); }
   };
   const editorOpen = !!tplEdit;
-  return html`<div class="stack">
-    ${ex0 ? html`<p class="notice">Editing the ${(ex0.name || book.name(sportKey(ex0))).toLowerCase()} session from ${ex0.time || 'this day'}. <button class="linkbtn" onClick=${done}>Cancel</button></p>` : null}
+  // What differs from the saved workout, so editing shows what has changed so far.
+  const exSig = list => JSON.stringify((list || []).filter(e => e.name).map(e => [e.name, !!e.cycle, e.cycle ? (e.cg || 1) : 0, e.cycle ? (e.rounds || 1) : 0, !!e.ss && !e.cycle, e.sets.map(s => [has(s.kg) ? Math.round(+s.kg * 10) / 10 : null, has(s.reps) ? +s.reps : null, has(s.secs) ? +s.secs : null, !!s.warm && !e.cycle])]));
+  const changed = ex0 ? [
+    sport !== sportKey(ex0) && 'workout',
+    (noTime ? null : time || null) !== (ex0.time || null) && 'start time',
+    num(duration) !== (ex0.duration != null ? ex0.duration : null) && 'duration',
+    rating !== ex0.rating && 'rating',
+    (rpe || null) !== (ex0.rpe || null) && 'effort',
+    (kcalMode === 'enter' ? num(kcalOwn) : null) !== (ex0.kcalManual ? ex0.kcal : null) && 'calories',
+    exSig(showEx ? cleanEx(exs) : []) !== exSig(ex0.exercises) && 'exercises',
+    note.trim() !== (ex0.note || '') && 'note',
+  ].filter(Boolean) : [];
+  return html`<div class=${'stack' + (ex0 ? ' edit-form' : '')}>
+    ${restored ? html`<p class="notice">PT kept what you had entered before it closed or updated. <button type="button" class="linkbtn" onClick=${discardDraft}>Start fresh</button></p>` : null}
+    ${ex0 ? html`<div class="edit-head">
+      <div class="edit-top"><b>Editing: ${ex0.name || book.name(sportKey(ex0))}${ex0.time ? ', ' + ex0.time : ''}</b><button type="button" class="btn small ghost" onClick=${() => { dropDraft(); done(); }}>Cancel</button></div>
+      <span class="lbl">Saved now</span>
+      <ul class="saved-list">
+        <li>${[book.name(sportKey(ex0)), ex0.time ? 'started ' + ex0.time : 'start time unknown', ex0.duration ? ex0.duration + ' min' : null].filter(Boolean).join(' · ')}</li>
+        <li>${[ex0.rating ? 'Rated ' + ex0.rating + ' (' + RATING[ex0.rating - 1].toLowerCase() + ')' : null, ex0.rpe ? 'effort ' + ex0.rpe : null, ex0.kcal != null ? '≈ ' + fmtN(ex0.kcal) + ' kcal' + (ex0.kcalManual ? ' (yours)' : '') : null].filter(Boolean).join(' · ')}</li>
+        ${exerciseLines(ex0).map(l => html`<li>${l.head ? html`<b>${l.head}</b> ` : null}${l.text}</li>`)}
+        ${ex0.note ? html`<li>“${ex0.note}”</li>` : null}
+      </ul>
+      <p class="edit-hint">${changed.length ? html`<b>Changed so far: ${changed.join(', ')}.</b> Tap “Save changes” at the bottom to keep them.` : 'Change any field below. Nothing changes until you tap “Save changes” at the bottom.'}</p>
+    </div>` : null}
     ${!ex0 ? html`<div class="field"><span class="lbl">Your workouts <span class="opt">one tap fills in sport, exercises and your last weights</span></span>
       <div class="chips">
         ${templates.map(t => { const h = lpT(t.id); return html`<button type="button" class="chip lp" aria-pressed=${tplId === t.id ? 'true' : 'false'}
@@ -3014,7 +3106,7 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
       <div class="field"><label class="lbl" for="wo-time">Start time</label>
         ${noTime ? html`<input id="wo-time" disabled value="Unknown"/>` : html`<input id="wo-time" type="time" value=${time} onInput=${e => setTime(e.target.value)}/>`}
         <label class="switch small"><input type="checkbox" checked=${noTime} onChange=${e => setNoTime(e.target.checked)}/>Time unknown</label></div>
-      <div class="field"><label class="lbl" for="wo-dur">Duration <span class="opt">min</span></label><input id="wo-dur" type="number" inputmode="numeric" min="0" step="5" value=${duration} onInput=${e => setDuration(e.target.value)} placeholder="60"/></div>
+      <div class="field"><label class="lbl" for="wo-dur">Duration <span class="opt">min</span></label><input id="wo-dur" type="number" inputmode="numeric" min="0" step="5" value=${duration} onInput=${e => setDuration(e.target.value)} placeholder="e.g. 60"/></div>
     </div>
     <${Scale} id="sc-rating" label="How did it go?" labels=${RATING} value=${rating} onChange=${v => { setRating(v); setErr(''); }}/>
     <div class="stack" style="gap:8px">
@@ -3107,7 +3199,19 @@ function compareWorkout(w, date, days, book) {
   return lines;
 }
 
-function DaySummary({ day, date, days, saveDay, toast, readOnly, onEditWorkout, onEdit, book, en, female }) {
+/* the exercises of a workout as lines: one per circuit, one per single exercise */
+function exerciseLines(w) {
+  const ex = w.exercises || [], out = [];
+  const gs = [...new Set(ex.filter(e => e.cycle).map(e => e.cg || 1))].sort((a, b) => a - b);
+  gs.forEach((g, n) => {
+    const c = ex.filter(e => e.cycle && (e.cg || 1) === g);
+    out.push({ head: (gs.length > 1 ? 'Circuit ' + (n + 1) : 'Circuit') + ', ' + plural(c[0].rounds || c[0].sets.length || 1, 'round') + ':', text: c.map(e => e.name + (e.sets[0] ? ' ' + fmtSetLong(e.sets[0], e.unit || 'kg') : '')).join(' → ') });
+  });
+  const solo = ex.filter(e => !e.cycle);
+  solo.forEach((e, i) => out.push({ head: null, text: (e.ss || (solo[i - 1] && solo[i - 1].ss) ? '⇄ ' : '') + e.name + ': ' + e.sets.map(s => fmtSet(s, e.unit || 'kg')).join(', ') + (e.sets.some(s => has(s.kg)) ? ' ' + (e.unit || 'kg') : '') + (e.ss ? ' (superset with the next)' : '') }));
+  return out;
+}
+function DaySummary({ day, date, days, saveDay, toast, readOnly, onEditWorkout, onEdit, book, en, female, editId }) {
   const [armed, arm, disarm] = useArm();
   const del = async (id, fn, msg) => {
     if (armed !== id) return arm(id);
@@ -3139,11 +3243,10 @@ function DaySummary({ day, date, days, saveDay, toast, readOnly, onEditWorkout, 
   (day.workouts || []).forEach(w => {
     const k = en.wKcal(w, date);
     const cmp = compareWorkout(w, date, days, book);
-    items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="dumbbell"/></span>
-    <div class="main"><span class="t">${w.name ? w.name + ' · ' : ''}${book.name(sportKey(w))}${w.time ? ' · ' + w.time : ''}</span>
+    items.push(html`<div class=${"entry" + (editId === w.id ? " editing" : "")}><span class="ent-ic"><${Icon} n="dumbbell"/></span>
+    <div class="main">${editId === w.id ? html`<span class="edit-tag">Editing now, see above</span>` : null}<span class="t">${w.name ? w.name + ' · ' : ''}${book.name(sportKey(w))}${w.time ? ' · ' + w.time : ''}</span>
       <span class="s">${['Rated ' + w.rating + ' (' + RATING[w.rating - 1].toLowerCase() + ')', w.duration ? w.duration + ' min' : null, w.rpe ? 'effort ' + w.rpe : null, k != null ? '≈ ' + fmtN(k) + ' kcal' + (w.kcalManual ? ' (yours)' : '') : null].filter(Boolean).join(' · ')}</span>
-      ${(w.exercises || []).some(e => e.cycle) ? html`<span class="s"><b>Circuit, ${plural(w.exercises.find(e => e.cycle).rounds || w.exercises.find(e => e.cycle).sets.length, 'round')}:</b> ${w.exercises.filter(e => e.cycle).map(e => e.name + (e.sets[0] ? ' ' + fmtSetLong(e.sets[0], e.unit || 'kg') : '')).join(' → ')}</span>` : null}
-      ${(w.exercises || []).filter(e => !e.cycle).map((e, i, arr) => html`<span class="s">${e.ss || (arr[i - 1] && arr[i - 1].ss) ? '⇄ ' : ''}${e.name}: ${e.sets.map(s => fmtSet(s, e.unit || 'kg')).join(', ')}${e.sets.some(s => has(s.kg)) ? ' ' + (e.unit || 'kg') : ''}${e.ss ? ' (superset with the next)' : ''}</span>`)}
+      ${exerciseLines(w).map(l => html`<span class="s">${l.head ? html`<b>${l.head}</b> ` : null}${l.text}</span>`)}
       ${bestsIn(w, date, days).map(b => html`<span class="pr"><${Icon} n="trophy"/>New best: ${b}</span>`)}
       ${w.note ? html`<span class="s">“${w.note}”</span>` : null}
       <div class="cmp">${cmp.map(l => html`<span>${l}</span>`)}</div></div>
@@ -3158,6 +3261,9 @@ function DaySummary({ day, date, days, saveDay, toast, readOnly, onEditWorkout, 
   if (day.h2o != null || day.caffeine != null) items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="drop"/></span>
     <div class="main"><span class="t">Drinks</span><span class="s">${[day.h2o != null ? day.h2o + ' l water' : null, day.caffeine != null ? plural(day.caffeine, 'caffeinated drink') + (day.lastCaffeine ? ', last at ' + day.lastCaffeine : '') : null].filter(Boolean).join(' · ')}</span></div>
     <div class="acts">${delBtn('dr', d => { Object.assign(d, { h2o: null, caffeine: null, lastCaffeine: null }); }, 'Drinks removed')}</div></div>`);
+  if ((day.supps || []).length || day.suppProtein != null) items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="bowl"/></span>
+    <div class="main"><span class="t">Supplements</span><span class="s">${(day.supps || []).map(k => suppLabel(k, book)).concat(day.suppProtein != null ? [day.suppProtein + ' g protein'] : []).join(' · ')}</span></div>
+    <div class="acts">${readOnly ? null : html`<button class="btn small ghost" onClick=${() => onEdit('diet')}>Edit</button>`}${delBtn('sp', d => { Object.assign(d, { supps: null, suppProtein: null }); }, 'Supplements removed')}</div></div>`);
   const e = en.day(date);
   return html`<section class="card" aria-labelledby="ds-title">
     <h2 id="ds-title">Logged on this day</h2>
@@ -3167,8 +3273,11 @@ function DaySummary({ day, date, days, saveDay, toast, readOnly, onEditWorkout, 
 }
 
 function LogPage({ date, setDate, form, setForm, realDays, cx, np, saveDay, toast, readOnly, history, onAddSport, onAddExercise, enLog, needProfile, openProfile, templates, onSaveTemplate, startTpl, onStarted }) {
-  const [editId, setEditId] = useState(null);
-  useEffect(() => setEditId(null), [date]);
+  // The workout being edited is remembered, so a reload or an update returns to the same edit.
+  const [editId, setEditIdRaw] = useState(() => { const e = lsGet('pt-editing', null); return e && e.date === date && e.at && Date.now() - e.at < 30 * 60000 ? e.id : null; });
+  const setEditId = id => { setEditIdRaw(id); if (id) lsSet('pt-editing', { date, id, at: Date.now() }); else { try { localStorage.removeItem('pt-editing'); } catch (e) { /* blocked */ } } };
+  const firstDate = useRef(true);
+  useEffect(() => { if (firstDate.current) { firstDate.current = false; return; } setEditId(null); }, [date]);
   const { model, female, book } = cx;
   const today = todayISO();
   if (needProfile) return html`<section class="card"><h2>Set up your profile to start logging</h2>
@@ -3205,7 +3314,7 @@ function LogPage({ date, setDate, form, setForm, realDays, cx, np, saveDay, toas
       ${f === 'diet' ? html`<${DietForm} key=${'dt' + formKey} ...${props}/>` : null}
       ${f === 'period' ? html`<${PeriodForm} key=${'pe' + formKey} ...${props}/>` : null}
     </section>
-    <${DaySummary} day=${day} date=${date} days=${realDays} saveDay=${saveDay} toast=${toast} readOnly=${readOnly} book=${book} en=${enLog} female=${female}
+    <${DaySummary} day=${day} date=${date} days=${realDays} saveDay=${saveDay} toast=${toast} readOnly=${readOnly} book=${book} en=${enLog} female=${female} editId=${f === "workout" ? editId : null}
       onEditWorkout=${id => { setForm('workout'); setEditId(id); scrollToTop(true); }}
       onEdit=${k => { setForm(k); scrollToTop(true); }}/>
   `;
@@ -4242,8 +4351,13 @@ function App() {
   const [loadNote, setLoadNote] = useState('');
   const [readOnly, setReadOnly] = useState(false);
   const [tab, setTab] = useState(hashTab());
-  const [logDate, setLogDate] = useState(todayISO());
-  const [logForm, setLogForm] = useState('checkin');
+  // The open log date and form come back after a reload or an update (within 30 minutes).
+  const lv0 = (() => { const s = lsGet('pt-logview', null); return s && s.at && Date.now() - s.at < 30 * 60000 && s.date <= todayISO() ? s : null; })();
+  const [logDate, setLogDateRaw] = useState(lv0 ? lv0.date : todayISO());
+  const [logForm, setLogFormRaw] = useState(lv0 && lv0.form ? lv0.form : 'checkin');
+  const keepView = o => lsSet('pt-logview', Object.assign({ date: logDate, form: logForm }, lsGet('pt-logview', {}), o, { at: Date.now() }));
+  const setLogDate = d => { setLogDateRaw(d); keepView({ date: d }); };
+  const setLogForm = f => { setLogFormRaw(f); keepView({ form: f }); };
   const [toastMsg, setToastMsg] = useState(null);
   const [panel, setPanel] = useState(false);
   const [fresh, setFresh] = useState(new Set());
@@ -4431,6 +4545,7 @@ function App() {
     const day = clone(Object.assign(emptyDay(d.date), d, { updatedAt: Date.now() }));
     try {
       if (isEmptyDay(day)) await store.deleteDay(day.date); else await store.saveDay(day);
+      markSaved();
       return true;
     } catch (e) { failed(e); return false; }
   };
@@ -4505,6 +4620,17 @@ function App() {
     const k = 'c:' + slug(label);
     const ok = await saveSettings(Object.assign({}, data.settings, { customCravings: (data.settings.customCravings || []).filter(x => x.k !== k).concat({ k, label }) }));
     if (ok) toast(label + ' added to your cravings');
+    return ok ? k : null;
+  };
+  book.supps = SUPPS.concat(settingsEff.customSupps || []);
+  book.addSupp = async raw => {
+    const label = (raw || '').trim().replace(/\s+/g, ' ');
+    if (!label) return null;
+    const hit = book.supps.find(c => c.label.toLowerCase() === label.toLowerCase());
+    if (hit) return hit.k;
+    const k = 'c:' + slug(label);
+    const ok = await saveSettings(Object.assign({}, data.settings, { customSupps: (data.settings.customSupps || []).filter(x => x.k !== k).concat({ k, label }) }));
+    if (ok) toast(label + ' added to your supplements');
     return ok ? k : null;
   };
   book.removeTemplate = id => (data.settings.templates || []).some(x => x.id === id) ? onDeleteTemplate(id) : Promise.resolve(false);

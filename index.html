@@ -191,6 +191,7 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .stack{display:grid;gap:12px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
 .row > .field{flex:1;min-width:120px}
+.row.top{align-items:flex-start}
 .field{display:grid;gap:6px;min-width:0}
 .lbl{font-weight:600;font-size:14px}
 .opt{font-weight:500;color:var(--muted);font-size:13px}
@@ -292,6 +293,15 @@ a{color:inherit}
 .datebar input{flex:1;text-align:center;font-weight:600}
 .dayinfo{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--muted)}
 .ex{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px;background:var(--sunk)}
+.ex.cyc{border-left:6px solid var(--primary);padding-left:10px}
+.ex.cyc .sets{grid-template-columns:44px minmax(0,1fr) minmax(0,1fr) 34px}
+.ex.cyc .sets.range{grid-template-columns:44px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 34px}
+.cyc-bar{display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center;border:1px solid var(--line);border-left:6px solid var(--primary);border-radius:12px;padding:10px 12px;background:var(--surface)}
+.cyc-bar.off{border-left-color:var(--line)}
+.stepper{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.stepper button{width:34px;height:34px;border:1px solid var(--line);background:var(--surface);border-radius:8px;font-size:18px;line-height:1;color:var(--ink)}
+.unit-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.kcal-big{font-family:var(--f-num);font-size:28px}
 .ex-top{display:flex;gap:8px;align-items:center}
 .sets{display:grid;grid-template-columns:26px minmax(0,1fr) minmax(0,1fr) 34px;gap:6px;align-items:center}
 .sets .h{font-size:12px;color:var(--muted);font-weight:600}
@@ -802,12 +812,19 @@ function makeEnergy(days, profile, book) {
     const w = weightOn(date), age = p.birthYear ? +date.slice(0, 4) - p.birthYear : 30;
     return Math.round((10 * w + 6.25 * (p.height || 168) - 5 * age + (p.sex === 'male' ? 5 : -161)) * factor);
   };
-  const estimate = (w, kg) => {
+  // Workout calories: MET of the sport, adjusted by effort, times her resting burn per hour
+  // (Mifflin-St Jeor from weight, height, age and sex) instead of the textbook 1 kcal per kg and hour.
+  const restPerHour = (kg, date) => {
+    if (!p.height || !p.birthYear || !p.sex) return kg;
+    const age = +(date || todayISO()).slice(0, 4) - p.birthYear;
+    return Math.max(kg * 0.6, (10 * kg + 6.25 * p.height - 5 * age + (p.sex === 'male' ? 5 : -161)) / 24);
+  };
+  const estimate = (w, kg, date) => {
     if (!w.duration) return null;
     const f = w.rpe ? clamp(0.6 + w.rpe * 0.08, 0.7, 1.4) : 1;
-    return Math.max(0, Math.round((book.met(sportKey(w)) * f - 1) * kg * w.duration / 60));
+    return Math.max(0, Math.round((book.met(sportKey(w)) * f - 1) * restPerHour(kg, date) * w.duration / 60));
   };
-  const wKcal = (w, date) => w.kcal != null ? w.kcal : estimate(w, weightOn(date));
+  const wKcal = (w, date) => w.kcal != null ? w.kcal : estimate(w, weightOn(date), date);
   const cache = new Map();
   const day = date => {
     if (cache.has(date)) return cache.get(date);
@@ -819,7 +836,7 @@ function makeEnergy(days, profile, book) {
     cache.set(date, r);
     return r;
   };
-  return { weightOn, day, wKcal, estimate, factor };
+  return { weightOn, day, wKcal, estimate, factor, bodyBased: !!(p.height && p.birthYear && p.sex) };
 }
 
 /* ---------- analysis ---------- */
@@ -886,15 +903,23 @@ const e1rm = (kg, reps) => (!kg || !reps || reps > 15) ? null : kg * (1 + reps /
 const has = v => v != null && v !== '';
 const topKg = s => has(s.kgTo) ? +s.kgTo : has(s.kg) ? +s.kg : null;
 const avgKg = s => has(s.kgTo) && has(s.kg) ? (+s.kg + +s.kgTo) / 2 : topKg(s);
-const kgTxt = s => has(s.kg) ? s.kg + (has(s.kgTo) ? '–' + s.kgTo : '') : null;
+let UNIT = 'kg';
+const LB = 0.45359237;
+const toU = kg => UNIT === 'lb' ? kg / LB : kg;
+const fromU = v => UNIT === 'lb' ? Math.round(v * LB * 1000) / 1000 : v;
+const uNum = kg => { const v = toU(+kg); return UNIT === 'lb' ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100; };
+const wU = (kg, round) => (round ? Math.round(toU(kg)) : uNum(kg)) + ' ' + UNIT;
+const kgTxt = s => has(s.kg) ? uNum(s.kg) + (has(s.kgTo) ? '–' + uNum(s.kgTo) : '') : null;
 const fmtSet = s => (kgTxt(s) || '–') + '×' + (has(s.reps) ? s.reps : '–');
-const fmtSetLong = s => (kgTxt(s) ? kgTxt(s) + ' kg' : 'bodyweight') + ' × ' + (has(s.reps) ? s.reps : '?');
-const toEditSets = sets => (sets || []).map(s => ({ kg: has(s.kg) ? s.kg : '', kgTo: has(s.kgTo) ? s.kgTo : '', reps: has(s.reps) ? s.reps : '' }));
-const toEditEx = e => ({ name: e.name || '', range: !!e.range || (e.sets || []).some(s => has(s.kgTo)), sets: (e.sets || []).length ? toEditSets(e.sets) : [{ kg: '', kgTo: '', reps: '' }] });
+const fmtSetLong = s => (kgTxt(s) ? kgTxt(s) + ' ' + UNIT : 'bodyweight') + ' × ' + (has(s.reps) ? s.reps : '?');
+const toEditSets = sets => (sets || []).map(s => ({ kg: has(s.kg) ? uNum(s.kg) : '', kgTo: has(s.kgTo) ? uNum(s.kgTo) : '', reps: has(s.reps) ? s.reps : '' }));
+const toEditEx = e => ({ name: e.name || '', cycle: !!e.cycle, range: !!e.range || (e.sets || []).some(s => has(s.kgTo)), sets: (e.sets || []).length ? toEditSets(e.sets) : [{ kg: '', kgTo: '', reps: '' }] });
 const cleanEx = exs => exs.map(e => ({
-  name: (e.name || '').trim(), range: !!e.range,
+  name: (e.name || '').trim(), range: !!e.range, cycle: !!e.cycle,
   sets: e.sets.map(s => {
     let a = num(s.kg), b = e.range ? num(s.kgTo) : null;
+    if (a != null) a = fromU(a);
+    if (b != null) b = fromU(b);
     if (a == null && b != null) { a = b; b = null; }
     if (a != null && b != null && b < a) { const t = a; a = b; b = t; }
     if (b === a) b = null;
@@ -1116,7 +1141,7 @@ function makeFindings(A, cx) {
     out.push({
       id: 'ex-' + ex.key + (pct > 0 ? '-u' : '-d'), kind: 'Progress', tone: pct > 0 ? 'up' : 'down', score: Math.min(Math.abs(pct) / 8, 1.5) * 1.8, conf: 'Change',
       title: `${ex.name}: ${pct > 0 ? 'stronger' : 'weaker'} since ${fmtShort(ex.pts[0].date)}`,
-      text: `Estimated one-rep max ${pct > 0 ? 'up' : 'down'} ${Math.round(Math.abs(pct))}% along your trend, from about ${Math.round(a)} to ${Math.round(b)} kg (${plural(ex.pts.length, 'session')}).`,
+      text: `Estimated one-rep max ${pct > 0 ? 'up' : 'down'} ${Math.round(Math.abs(pct))}% along your trend, from about ${wU(a, 1)} to ${wU(b, 1)} (${plural(ex.pts.length, 'session')}).`,
     });
   });
 
@@ -1283,8 +1308,8 @@ function sameWorkouts(cx, a0, a1, b0, b1) {
   exercises.forEach(e => {
     if (!e.best || !e.bestp) return;
     const p = (e.best / e.bestp - 1) * 100;
-    if (p >= 2) improved.push(`${e.name} ${Math.round(e.bestp)} → ${Math.round(e.best)} kg (+${Math.round(p)}%)`);
-    else if (p <= -2) dipped.push(`${e.name} ${Math.round(e.bestp)} → ${Math.round(e.best)} kg (−${Math.round(-p)}%)`);
+    if (p >= 2) improved.push(`${e.name} ${Math.round(toU(e.bestp))} → ${wU(e.best, 1)} (+${Math.round(p)}%)`);
+    else if (p <= -2) dipped.push(`${e.name} ${Math.round(toU(e.bestp))} → ${wU(e.best, 1)} (−${Math.round(-p)}%)`);
   });
   return { sports, exercises, improved, dipped, more, less };
 }
@@ -2227,8 +2252,7 @@ function ExercisePicker({ value, onChange, book, onAddExercise }) {
     <option value="">Choose an exercise</option>
     ${!inList ? html`<option value=${value}>${value}</option>` : null}
     ${book.own.length ? html`<optgroup label="My exercises">${book.own.map(n => html`<option value=${n}>${n}</option>`)}</optgroup>` : null}
-    <optgroup label="All exercises (A–Z)">${book.allEx.map(n => html`<option value=${n}>${n}</option>`)}</optgroup>
-    <option value="__new">+ Add a new exercise…</option>
+    <optgroup label="All exercises (A–Z)"><option value="__new">+ Add a new exercise…</option>${book.allEx.map(n => html`<option value=${n}>${n}</option>`)}</optgroup>
   </select>`;
 }
 
@@ -2240,47 +2264,85 @@ function ExerciseEditor({ exs, setExs, history, date, book, onAddExercise, lastS
     for (let i = h.length - 1; i >= 0; i--) if (h[i].date < date) return h[i];
     return null;
   };
+  const U = UNIT, big = U === 'lb' ? 5 : 2.5;
   const step = (v, d) => has(v) ? Math.max(0, Math.round((+v + d) * 10) / 10) : v;
   const nudge = (i, dk, dr) => upd(i, x => {
     x.sets.forEach(s => { if (dk) { s.kg = step(s.kg, dk); s.kgTo = step(s.kgTo, dk); } if (dr) s.reps = has(s.reps) ? Math.max(0, +s.reps + dr) : s.reps; });
     return x;
   });
   const blank = !exs.some(e => e.name);
+  // Cycles (circuit): the included exercises are done one after another, and the whole round repeats.
+  const cyc = exs.filter(e => e.cycle);
+  const cycOn = cyc.length > 0;
+  const rounds = cycOn ? Math.max(1, ...cyc.map(e => e.sets.length)) : 3;
+  const fit = (x, n) => {
+    while (x.sets.length < n) { const l = x.sets[x.sets.length - 1]; x.sets.push(l ? { kg: l.kg, kgTo: l.kgTo, reps: l.reps } : { kg: '', kgTo: '', reps: '' }); }
+    if (x.sets.length > n) x.sets = x.sets.slice(0, n);
+    return x;
+  };
+  const setRounds = n => { n = Math.max(1, Math.min(20, n)); setExs(list => list.map(e => e.cycle ? fit(clone(e), n) : e)); };
+  const cycleMode = on => setExs(list => list.map(e => { const x = clone(e); x.cycle = on; return on ? fit(x, rounds) : x; }));
+  const include = (i, on) => upd(i, x => { x.cycle = on; return on ? fit(x, rounds) : x; });
+  const switchUnit = u => {
+    if (u === U || !book.setUnit) return;
+    const f = u === 'lb' ? 1 / LB : LB;
+    const cv = v => has(v) ? Math.round(+v * f * 10) / 10 : v;
+    setExs(list => list.map(e => Object.assign({}, e, { sets: e.sets.map(s => ({ kg: cv(s.kg), kgTo: cv(s.kgTo), reps: s.reps })) })));
+    book.setUnit(u);
+  };
   return html`<div class="stack">
+    <div class="unit-row">
+      <div class="seg mini" role="group" aria-label="Weight unit" style="--n:2;max-width:160px">
+        <button type="button" aria-pressed=${U === 'kg' ? 'true' : 'false'} onClick=${() => switchUnit('kg')}>kg</button>
+        <button type="button" aria-pressed=${U === 'lb' ? 'true' : 'false'} onClick=${() => switchUnit('lb')}>lbs</button>
+      </div>
+      <span class="caption">PT remembers your choice.</span>
+    </div>
+    <div class=${'cyc-bar' + (cycOn ? '' : ' off')}>
+      <label class="switch small"><input type="checkbox" checked=${cycOn} onChange=${e => cycleMode(e.target.checked)}/>Train in cycles <span class="opt">circuit: all marked exercises, then again</span></label>
+      ${cycOn ? html`<span class="stepper" role="group" aria-label="Number of cycles">
+        <button type="button" aria-label="One cycle less" onClick=${() => setRounds(rounds - 1)}>−</button>
+        <span aria-live="polite">${plural(rounds, 'cycle')}</span>
+        <button type="button" aria-label="One cycle more" onClick=${() => setRounds(rounds + 1)}>+</button></span>
+        <span class="caption">${cyc.filter(e => e.name).length ? cyc.filter(e => e.name).map(e => e.name).join(' → ') : 'Choose exercises below'}</span>` : null}
+    </div>
     ${lastSession && blank ? html`<div><button type="button" class="btn ghost small" onClick=${() => setExs(lastSession.w.exercises.map(toEditEx))}>Start from your last ${book.name(sportKey(lastSession.w)).toLowerCase()} session (${fmtShort(lastSession.date)})</button></div>` : null}
     ${exs.map((ex, i) => {
       const prev = last(ex.name);
       const R = !!ex.range;
-      return html`<div class="ex">
+      const C = !!ex.cycle;
+      const word = C ? 'Cycle' : 'Set';
+      return html`<div class=${'ex' + (C ? ' cyc' : '')}>
         <div class="ex-top">
           <${ExercisePicker} value=${ex.name} book=${book} onAddExercise=${onAddExercise} onChange=${n => upd(i, x => { x.name = n; return x; })}/>
           <button type="button" class="ib" aria-label=${'Remove ' + (ex.name || 'exercise')} onClick=${() => setExs(list => list.filter((_, j) => j !== i))}><${Icon} n="x"/></button>
         </div>
+        ${cycOn ? html`<label class="switch small"><input type="checkbox" checked=${C} onChange=${e => include(i, e.target.checked)}/>Part of the cycles</label>` : null}
         ${prev ? html`<p class="hint">Last time (${fmtShort(prev.date)}): ${prev.sets.map(fmtSetLong).join(', ')}
-          ${' '}<button type="button" class="linkbtn" onClick=${() => upd(i, x => { x.sets = toEditSets(prev.sets); x.range = x.range || prev.sets.some(s => has(s.kgTo)); return x; })}>Copy</button></p>` : null}
+          ${' '}<button type="button" class="linkbtn" onClick=${() => upd(i, x => { x.sets = toEditSets(prev.sets); x.range = x.range || prev.sets.some(s => has(s.kgTo)); return C ? fit(x, rounds) : x; })}>Copy</button></p>` : null}
         <div class="seg mini" role="group" aria-label="How to enter the weight" style="--n:2">
           <button type="button" aria-pressed=${R ? 'false' : 'true'} onClick=${() => upd(i, x => { x.range = false; return x; })}>One weight</button>
           <button type="button" aria-pressed=${R ? 'true' : 'false'} onClick=${() => upd(i, x => { x.range = true; return x; })}>Range</button>
         </div>
         <div class=${'sets' + (R ? ' range' : '')}>
-          <span class="h">Set</span>${R ? html`<span class="h">From kg</span><span class="h">To kg</span>` : html`<span class="h">Weight (kg)</span>`}<span class="h">Reps</span><span></span>
+          <span class="h">${word}</span>${R ? html`<span class="h">From ${U}</span><span class="h">To ${U}</span>` : html`<span class="h">Weight (${U})</span>`}<span class="h">Reps</span><span></span>
           ${ex.sets.map((s, k) => html`
             <span class="no">${k + 1}</span>
-            <input aria-label=${'Set ' + (k + 1) + (R ? ' lowest weight in kg' : ' weight in kg')} type="number" inputmode="decimal" min="0" step="0.5" value=${s.kg} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k].kg = v; return x; }); }}/>
-            ${R ? html`<input aria-label=${'Set ' + (k + 1) + ' highest weight in kg'} type="number" inputmode="decimal" min="0" step="0.5" value=${s.kgTo} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k].kgTo = v; return x; }); }}/>` : null}
-            <input aria-label=${'Set ' + (k + 1) + ' reps'} type="number" inputmode="numeric" min="0" step="1" value=${s.reps} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k].reps = v; return x; }); }}/>
-            <button type="button" class="ib" aria-label=${'Remove set ' + (k + 1)} onClick=${() => upd(i, x => { x.sets.splice(k, 1); return x; })}><${Icon} n="x"/></button>
+            <input aria-label=${word + ' ' + (k + 1) + (R ? ' lowest weight in ' : ' weight in ') + U} type="number" inputmode="decimal" min="0" step=${U === 'lb' ? 1 : 0.5} value=${s.kg} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k].kg = v; return x; }); }}/>
+            ${R ? html`<input aria-label=${word + ' ' + (k + 1) + ' highest weight in ' + U} type="number" inputmode="decimal" min="0" step=${U === 'lb' ? 1 : 0.5} value=${s.kgTo} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k].kgTo = v; return x; }); }}/>` : null}
+            <input aria-label=${word + ' ' + (k + 1) + ' reps'} type="number" inputmode="numeric" min="0" step="1" value=${s.reps} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k].reps = v; return x; }); }}/>
+            <button type="button" class="ib" aria-label=${'Remove ' + word.toLowerCase() + ' ' + (k + 1)} onClick=${() => C ? setRounds(rounds - 1) : upd(i, x => { x.sets.splice(k, 1); return x; })}><${Icon} n="x"/></button>
           `)}
         </div>
         <div class="ex-tools">
-          <button type="button" class="btn ghost small" onClick=${() => upd(i, x => { const l = x.sets[x.sets.length - 1]; x.sets.push(l ? { kg: l.kg, kgTo: l.kgTo, reps: l.reps } : { kg: '', kgTo: '', reps: '' }); return x; })}><${Icon} n="plus"/>Add set</button>
-          <span class="nudge" role="group" aria-label="Change all sets">All sets:
-            <button type="button" onClick=${() => nudge(i, -2.5, 0)}>−2.5 kg</button><button type="button" onClick=${() => nudge(i, 2.5, 0)}>+2.5 kg</button>
+          <button type="button" class="btn ghost small" onClick=${() => C ? setRounds(rounds + 1) : upd(i, x => fit(x, x.sets.length + 1))}><${Icon} n="plus"/>${C ? 'Add cycle' : 'Add set'}</button>
+          <span class="nudge" role="group" aria-label=${'Change all ' + (C ? 'cycles' : 'sets')}>All ${C ? 'cycles' : 'sets'}:
+            <button type="button" onClick=${() => nudge(i, -big, 0)}>−${big} ${U}</button><button type="button" onClick=${() => nudge(i, big, 0)}>+${big} ${U}</button>
             <button type="button" onClick=${() => nudge(i, 0, -1)}>−1 rep</button><button type="button" onClick=${() => nudge(i, 0, 1)}>+1 rep</button></span>
         </div>
       </div>`;
     })}
-    <div><button type="button" class="btn ghost" onClick=${() => setExs(list => list.concat({ name: '', range: false, sets: [{ kg: '', kgTo: '', reps: '' }] }))}><${Icon} n="plus"/>Add exercise</button></div>
+    <div><button type="button" class="btn ghost" onClick=${() => setExs(list => list.concat(cycOn ? fit({ name: '', range: false, cycle: true, sets: [{ kg: '', kgTo: '', reps: '' }] }, rounds) : { name: '', range: false, sets: [{ kg: '', kgTo: '', reps: '' }] }))}><${Icon} n="plus"/>Add exercise</button></div>
   </div>`;
 }
 
@@ -2381,6 +2443,7 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
   const [rating, setRating] = useState(ex0 ? ex0.rating : null);
   const [rpe, setRpe] = useState(ex0 ? ex0.rpe : null);
   const [kcalOwn, setKcalOwn] = useState(ex0 && ex0.kcalManual ? String(ex0.kcal) : '');
+  const [kcalMode, setKcalMode] = useState(ex0 && ex0.kcalManual ? 'enter' : 'calc');
   const [note, setNote] = useState(ex0 && ex0.note || '');
   const [exs, setExs] = useState(ex0 && ex0.exercises && ex0.exercises.length ? ex0.exercises.map(toEditEx) : blankEx());
   const [showEx, setShowEx] = useState(ex0 ? (ex0.exercises || []).length > 0 || sportKey(ex0) === 'gym' : true);
@@ -2389,7 +2452,7 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const kg = en.weightOn(date);
-  const est = en.estimate({ sport, duration: num(duration), rpe }, kg);
+  const est = en.estimate({ sport, duration: num(duration), rpe }, kg, date);
   const tpl = templates.find(t => t.id === tplId) || null;
   const lastOf = name => {
     const h = history[(name || '').trim().toLowerCase()];
@@ -2415,7 +2478,7 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
   const pickSport = k => { setSport(k); if (k === 'gym') setShowEx(true); if (tpl && tpl.sport !== k) setTplId(null); };
   const save = async () => {
     if (!rating) { setErr('Rate how the session went (1–5) to save it.'); return; }
-    const own = num(kcalOwn);
+    const own = kcalMode === 'enter' ? num(kcalOwn) : null;
     const w = {
       id: ex0 ? ex0.id : uid(), sport, time: noTime || !time ? null : time, duration: num(duration), rating, rpe,
       kcal: own != null ? Math.round(own) : est, kcalManual: own != null, note: note.trim(),
@@ -2446,7 +2509,7 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
         book=${book} history=${history} date=${date} onAddExercise=${onAddExercise} onAddSport=${onAddSport}
         onSave=${async t => { if (await onSaveTemplate(t)) { setTplEdit(null); applyTemplate(t); } }} onCancel=${() => setTplEdit(null)}/>` : null}
     <${SportChips} book=${book} value=${sport} onChange=${pickSport} onAddSport=${onAddSport}/>
-    <div class="row">
+    <div class="row top">
       <div class="field"><label class="lbl" for="wo-time">Start time</label>
         ${noTime ? html`<input id="wo-time" disabled value="Unknown"/>` : html`<input id="wo-time" type="time" value=${time} onInput=${e => setTime(e.target.value)}/>`}
         <label class="switch small"><input type="checkbox" checked=${noTime} onChange=${e => setNoTime(e.target.checked)}/>Time unknown</label></div>
@@ -2467,11 +2530,19 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
         ${!tpl && !ex0 && exs.some(e => e.name) && !editorOpen ? html`<p class="hint"><button type="button" class="linkbtn" onClick=${() => setTplEdit({ __fromLog: true, name: '', sport, duration: num(duration), exercises: cleanEx(exs) })}>Save these exercises as a workout</button> to log them with one tap next time.</p>` : null}
       </div>`
       : html`<div><button type="button" class="btn ghost small" onClick=${() => setShowEx(true)}><${Icon} n="plus"/>Add exercises and sets</button></div>`}
-    <div class="row">
-      <div class="field"><label class="lbl" for="wo-kcal">Calories burned <span class="opt">optional, from your watch</span></label>
-        <input id="wo-kcal" type="number" inputmode="numeric" min="0" step="10" value=${kcalOwn} onInput=${e => setKcalOwn(e.target.value)} placeholder=${est != null ? String(est) : ''}/></div>
+    <div class="field"><span class="lbl">Calories burned</span>
+      <div class="seg mini" role="group" aria-label="How to get the calories" style="--n:2;max-width:300px">
+        <button type="button" aria-pressed=${kcalMode === 'calc' ? 'true' : 'false'} onClick=${() => setKcalMode('calc')}>Calculate</button>
+        <button type="button" aria-pressed=${kcalMode === 'enter' ? 'true' : 'false'} onClick=${() => setKcalMode('enter')}>Enter</button>
+      </div>
+      ${kcalMode === 'calc'
+        ? (est != null
+          ? html`<p><span class="kcal-big">≈ ${fmtN(est)}</span> kcal</p>
+            <p class="hint">On top of your everyday burn. Calculated from ${book.name(sport).toLowerCase()}, ${num(duration)} min${rpe ? ', effort ' + rpe : ''} and your body: ${f1(kg)} kg${en.bodyBased ? ', height, age and sex' : ''}.${rpe ? '' : ' Rate the effort above for a closer number.'}</p>`
+          : html`<p class="hint">Enter the duration above and PT calculates the calories.</p>`)
+        : html`<input id="wo-kcal" aria-label="Calories burned from your fitness tracker" type="number" inputmode="numeric" min="0" step="10" value=${kcalOwn} onInput=${e => setKcalOwn(e.target.value)} placeholder="kcal from your watch or tracker" style="max-width:300px"/>
+          <p class="hint">The number from your watch or fitness tracker replaces PT's calculation${est != null ? ` (≈ ${fmtN(est)} kcal)` : ''}.${num(kcalOwn) == null ? ' Leave it empty and PT uses its calculation.' : ''}</p>`}
     </div>
-    <p class="hint">${est != null ? `Estimate: about ${fmtN(est)} kcal on top of your everyday burn (${book.name(sport)}, ${num(duration)} min${rpe ? ', effort ' + rpe : ''}, ${f1(kg)} kg).` : 'Enter the duration for a calorie estimate.'}</p>
     <div class="field"><label class="lbl" for="wo-note">Note <span class="opt">optional</span></label><textarea id="wo-note" value=${note} onInput=${e => setNote(e.target.value)} placeholder="How did your body feel?"></textarea></div>
     ${err && html`<p class="err">${err}</p>`}
     <div><button class="btn" disabled=${busy || readOnly} onClick=${save}>${ex0 ? 'Save changes' : 'Save workout'}</button></div>
@@ -2538,7 +2609,8 @@ function DaySummary({ day, date, days, saveDay, toast, readOnly, onEditWorkout, 
     items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="dumbbell"/></span>
     <div class="main"><span class="t">${w.name ? w.name + ' · ' : ''}${book.name(sportKey(w))}${w.time ? ' · ' + w.time : ''}</span>
       <span class="s">${['Rated ' + w.rating + ' (' + RATING[w.rating - 1].toLowerCase() + ')', w.duration ? w.duration + ' min' : null, w.rpe ? 'effort ' + w.rpe : null, k != null ? '≈ ' + fmtN(k) + ' kcal' + (w.kcalManual ? ' (yours)' : '') : null].filter(Boolean).join(' · ')}</span>
-      ${(w.exercises || []).map(e => html`<span class="s">${e.name}: ${e.sets.map(fmtSet).join(', ')}</span>`)}
+      ${(w.exercises || []).some(e => e.cycle) ? html`<span class="s"><b>${plural(Math.max(...w.exercises.filter(e => e.cycle).map(e => e.sets.length)), 'cycle')}:</b> ${w.exercises.filter(e => e.cycle).map(e => e.name).join(' → ')}</span>` : null}
+      ${(w.exercises || []).map(e => html`<span class="s">${e.cycle ? '↻ ' : ''}${e.name}: ${e.sets.map(fmtSet).join(', ')}${UNIT === 'lb' && e.sets.some(s => has(s.kg)) ? ' lb' : ''}</span>`)}
       ${w.note ? html`<span class="s">“${w.note}”</span>` : null}
       <div class="cmp">${cmp.map(l => html`<span>${l}</span>`)}</div></div>
     <div class="acts">${readOnly ? null : html`<button class="btn small ghost" onClick=${() => onEditWorkout(w.id)}>Edit</button>`}${delBtn('w' + w.id, d => { d.workouts = d.workouts.filter(x => x.id !== w.id); }, 'Workout deleted')}</div></div>`);
@@ -2770,9 +2842,9 @@ function StrengthView({ S, by, groups, colorOf }) {
       <text x=${pl} y=${H - 8} text-anchor="start">${fmtShort(t0)}</text><text x=${W - pr} y=${H - 8} text-anchor="end">${fmtShort(tN)}</text>
       ${ex.fit ? html`<line x1=${x(t0)} y1=${y(ex.fit.a)} x2=${x(tN)} y2=${y(ex.fit.a + ex.fit.b * span)} stroke="var(--faint)" stroke-width="1.5" stroke-dasharray="4 4"/>` : null}
       <path d=${ex.pts.map((p, i) => (i ? 'L' : 'M') + x(p.date).toFixed(1) + ' ' + y(p.v).toFixed(1)).join(' ')} fill="none" stroke="var(--ink)" stroke-width="1.5" opacity="0.5"/>
-      ${ex.pts.map(p => html`<circle cx=${x(p.date)} cy=${y(p.v)} r="5" fill=${p.phase ? 'var(--' + p.phase + ')' : 'var(--ink)'} stroke="var(--surface)" stroke-width="1.5"><title>${fmtDate(p.date)}: ${fmtSetLong(p.set)}, about ${Math.round(p.v)} kg one-rep max</title></circle>`)}
+      ${ex.pts.map(p => html`<circle cx=${x(p.date)} cy=${y(p.v)} r="5" fill=${p.phase ? 'var(--' + p.phase + ')' : 'var(--ink)'} stroke="var(--surface)" stroke-width="1.5"><title>${fmtDate(p.date)}: ${fmtSetLong(p.set)}, about ${wU(p.v, 1)} one-rep max</title></circle>`)}
     </svg></div>
-    <p class="caption">Estimated one-rep max (kg) from your best set each session, using the Epley formula${by === 'phase' ? '; dots are colored by cycle phase' : ''}. The dashed line is your trend. Best: about ${Math.round(best.v)} kg on ${fmtShort(best.date)} (${fmtSetLong(best.set)}).</p>
+    <p class="caption">Estimated one-rep max (${UNIT}) from your best set each session, using the Epley formula${by === 'phase' ? '; dots are colored by cycle phase' : ''}. The dashed line is your trend. Best: about ${wU(best.v, 1)} on ${fmtShort(best.date)} (${fmtSetLong(best.set)}).</p>
     ${pctG ? html`<h3>Against your trend</h3>
       <${DeltaChart} g=${pctG} baseLabel="Your trend" scale=${10} fmt=${v => Math.round(v) + '%'} dfmt=${d => (d >= 0 ? '+' : '−') + Math.abs(Math.round(d)) + '%'} colorOf=${colorOf}/>`
       : html`<p class="caption">The comparison against your trend needs one exercise with at least four sessions.</p>`}
@@ -2807,7 +2879,7 @@ function WorkoutTrendsView({ T, S, book }) {
         const f = e.pts[0], l = e.pts[e.pts.length - 1];
         const a = e.fit ? e.fit.a : f.v, b = e.fit ? e.fit.a + e.fit.b * e.fit.span : l.v;
         const pct = a ? (b / a - 1) * 100 : 0;
-        return html`<tr><td>${e.name}</td><td>${e.pts.length}</td><td>${fmtSetLong(l.set)}</td><td>${Math.round(l.v)} kg</td>
+        return html`<tr><td>${e.name}</td><td>${e.pts.length}</td><td>${fmtSetLong(l.set)}</td><td>${wU(l.v, 1)}</td>
           <td class=${pct >= 0.5 ? 'up' : pct <= -0.5 ? 'down' : ''}>${(pct >= 0 ? '+' : '−') + Math.abs(Math.round(pct))}% since ${fmtShort(f.date)}</td></tr>`;
       })}</tbody></table></div>
       <p class="caption">Change follows your trend line where there are four or more sessions, otherwise first against latest session.</p>` : null}
@@ -3073,7 +3145,7 @@ function SummaryView({ cx }) {
       <button class="ib" aria-label="Next period" disabled=${R.end >= cx.today} onClick=${() => go(1)}><${Icon} n="right"/></button>
     </div>
     ${s.entries ? html`<div class="tiles">${shown.map(t => html`<${Tile} ...${t} vs=${vs}/>`)}</div>
-      ${s.bests.length ? html`<p class="small"><b>New bests:</b> ${s.bests.map(b => `${b.name} about ${Math.round(b.p.v)} kg 1-rep max (${fmtSetLong(b.p.set)})`).join(' · ')}</p>` : null}`
+      ${s.bests.length ? html`<p class="small"><b>New bests:</b> ${s.bests.map(b => `${b.name} about ${wU(b.p.v, 1)} 1-rep max (${fmtSetLong(b.p.set)})`).join(' · ')}</p>` : null}`
       : html`<p class="muted">Nothing logged in this ${kind}.</p>`}
     ${cmp.sports.length ? html`<div class="sub">
       <h3>Same workouts, against ${vs}</h3>
@@ -3095,8 +3167,8 @@ function SummaryView({ cx }) {
         <thead><tr><th>Exercise</th><th>Sessions</th><th>Best est. 1RM</th><th>Volume</th></tr></thead>
         <tbody>${cmp.exercises.map(r => html`<tr><td>${r.name}</td>
           <td>${r.n}${dl(r.n, r.np, x => fmtN(x))}</td>
-          <td>${r.best != null ? Math.round(r.best) + ' kg' : '–'}${dl(r.best, r.bestp, x => Math.round(x) + ' kg')}</td>
-          <td>${r.vol ? fmtN(r.vol) + ' kg' : '–'}${dl(r.vol || null, r.volp || null, x => fmtN(x) + ' kg')}</td></tr>`)}</tbody>
+          <td>${r.best != null ? wU(r.best, 1) : '–'}${dl(r.best, r.bestp, x => wU(x, 1))}</td>
+          <td>${r.vol ? fmtN(toU(r.vol)) + ' ' + UNIT : '–'}${dl(r.vol || null, r.volp || null, x => fmtN(toU(x)) + ' ' + UNIT)}</td></tr>`)}</tbody>
       </table></div>
       <p class="caption">Volume adds up weight × reps of all sets. Best est. 1RM is the strongest set converted to a one-rep max.</p>` : null}
     </div>` : null}
@@ -3522,7 +3594,9 @@ function App() {
     customSports: (data.settings.customSports || []).concat(DEMO_SPORTS.filter(d => female ? d.k === 'c:bouldering' : d.k === 'c:football')),
     templates: (data.settings.templates || []).concat(DEMO_TEMPLATES(female)),
   }) : data.settings, [demo, data.settings, female]);
-  const book = useMemo(() => makeBook(settingsEff, days), [settingsEff, days]);
+  const [unitNow, setUnitNow] = useState(null);
+  UNIT = (unitNow || data.settings.weightUnit) === 'lb' ? 'lb' : 'kg';
+  const book = useMemo(() => makeBook(settingsEff, days), [settingsEff, days, UNIT]);
   const model = useMemo(() => buildModel(days, settingsEff, today, female), [days, settingsEff, today, female]);
   const en = useMemo(() => makeEnergy(days, profile, book), [days, profile, book]);
   const enLog = useMemo(() => demo ? makeEnergy(data.days, profile, book) : en, [demo, data.days, profile, book, en]);
@@ -3639,6 +3713,7 @@ function App() {
     if (ok && t) toast('"' + t.name + '" removed from your workouts. Past sessions stay in your log.');
     return ok;
   };
+  book.setUnit = u => { UNIT = u; setUnitNow(u); saveSettings(Object.assign({}, data.settings, { weightUnit: u })); };
   book.removeTemplate = id => (data.settings.templates || []).some(x => x.id === id) ? onDeleteTemplate(id) : Promise.resolve(false);
   book.removeSport = async k => {
     const label = book.name(k);

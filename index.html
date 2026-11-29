@@ -516,7 +516,7 @@ if (!window.htmPreact) {
 const { html, render, useState, useEffect, useMemo, useRef } = window.htmPreact;
 const WEB = !!window.PT_WEB;
 const STANDALONE = !!(window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
-const PT_VERSION = '22', PT_DATE = '29 Nov 2026';
+const PT_VERSION = '23', PT_DATE = '29 Nov 2026';
 /* iPhone ignores user-scalable=no, so pinch zoom is stopped here as well */
 document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', e => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
@@ -2836,7 +2836,6 @@ function ExerciseEditor({ exs, setExs, history, date, book, onAddExercise, lastS
       </div>
     </div>`; })}
     <div class="ex-tools"><button type="button" class="btn ghost small" onClick=${() => setExs(list => list.concat(newEx({ cycle: true, cg: g, rounds })))}><${Icon} n="plus"/>Add exercise to ${groups.length > 1 ? cName(g).toLowerCase() : 'the circuit'}</button>
-      <button type="button" class="btn ghost small" onClick=${openTimer}><${Icon} n="clock"/>Rest timer</button>
       <button type="button" class="linkbtn small" onClick=${() => splitCircuit(g)}>Undo this circuit</button></div>
   </div>`; };
 

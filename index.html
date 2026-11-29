@@ -302,6 +302,28 @@ a{color:inherit}
 .seg.mini.unit{width:112px}
 .cyc-switch{display:grid;gap:2px}
 .linkbtn.small{font-size:13px;justify-self:start}
+.switches{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button.no{border:1px dashed transparent;background:none;border-radius:8px;height:34px;padding:0;cursor:pointer;font-family:var(--f-num);font-size:17px;color:var(--muted)}
+button.no:hover{border-color:var(--line)}
+button.no.warm{border:1px dashed var(--muted);color:var(--ink);font-size:14px;font-weight:700}
+.ex.ss{border-left:6px solid var(--ovulatory)}
+.ex.ss-first{border-bottom-left-radius:4px;border-bottom-right-radius:4px}
+.ex.ss-second{border-top-left-radius:4px;border-top-right-radius:4px;margin-top:-10px}
+.ss-tag{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.rest{position:fixed;inset:0;z-index:300;background:var(--bg);display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top,0px)) 16px max(24px,env(safe-area-inset-bottom,0px));overflow:auto}
+.rest-in{display:grid;gap:18px;justify-items:center;width:100%;max-width:420px;text-align:center}
+.rest-ring{position:relative;width:min(78vw,300px);aspect-ratio:1}
+.rest-ring svg{width:100%;height:100%;display:block}
+.rest-ring circle{transition:stroke-dashoffset .2s linear}
+.rest-time{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--f-num);font-size:clamp(56px,18vw,88px);font-weight:600}
+.rest.done .rest-time{color:var(--up)}
+.rest-row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.goal{display:grid;gap:4px}
+.goal .bar{height:8px;border-radius:4px;background:var(--sunk);overflow:hidden;border:1px solid var(--line)}
+.goal .bar span{display:block;height:100%;background:var(--primary)}
+.pr{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:700;color:var(--ink);background:var(--sunk);border:1px solid var(--line);border-radius:999px;padding:2px 8px;margin-top:2px}
+.pr svg{width:14px;height:14px}
+.rem-banner{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 70px);z-index:250;width:min(92vw,460px);background:var(--surface);border:1px solid var(--line);border-left:6px solid var(--primary);border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.25);display:grid;gap:8px}
 .stepper{display:inline-flex;align-items:center;gap:6px;font-weight:600}
 .stepper button{width:34px;height:34px;border:1px solid var(--line);background:var(--surface);border-radius:8px;font-size:18px;line-height:1;color:var(--ink)}
 .unit-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -596,9 +618,9 @@ const EXERCISES = ['Squat', 'Front squat', 'Overhead squat', 'Snatch', 'Clean an
   'Bicep curl', 'Tricep extension', 'Lateral raise', 'Face pull', 'Glute bridge', 'Kettlebell swing', 'Push-up', 'Dip', 'Plank'];
 
 const emptyDay = date => ({ date, flow: null, symptoms: [], mood: null, energy: null, sleep: null, note: '', body: null, meals: [], cravings: [], workouts: [] });
-const hasCheckin = d => !!d && (d.mood != null || d.energy != null || d.sleep != null || (d.symptoms || []).length > 0 || !!d.note);
+const hasCheckin = d => !!d && (d.mood != null || d.energy != null || d.sleep != null || d.stress != null || d.sleepQ != null || d.steps != null || !!d.pain || (d.symptoms || []).length > 0 || !!d.note);
 const hasBody = d => !!d && !!d.body && Object.values(d.body).some(v => v != null);
-const isEmptyDay = d => !d.flow && !hasCheckin(d) && !hasBody(d) && !(d.meals || []).length && !(d.cravings || []).length && !(d.workouts || []).length;
+const isEmptyDay = d => !d.flow && d.bbt == null && !d.ovTest && !d.mucus && d.pill == null && !d.pNote && d.h2o == null && d.caffeine == null && !hasCheckin(d) && !hasBody(d) && !(d.meals || []).length && !(d.cravings || []).length && !(d.workouts || []).length;
 const weekOf = day => day <= 7 ? 'w1' : day <= 14 ? 'w2' : day <= 21 ? 'w3' : 'w4';
 const sportKey = w => w.sport === 'other' ? 'c:' + slug(w.custom) : w.sport;
 const exampleProfile = today => ({ sex: 'female', birthYear: +today.slice(0, 4) - 30, height: 168, weight: 63, activity: 'light' });
@@ -817,7 +839,11 @@ function makeEnergy(days, profile, book) {
   const baseOn = date => {
     if (p.kcalBase) return p.kcalBase;
     const w = weightOn(date), age = p.birthYear ? +date.slice(0, 4) - p.birthYear : 30;
-    return Math.round((10 * w + 6.25 * (p.height || 168) - 5 * age + (p.sex === 'male' ? 5 : -161)) * factor);
+    const bmr = 10 * w + 6.25 * (p.height || 168) - 5 * age + (p.sex === 'male' ? 5 : -161);
+    // Logged steps replace the usual activity level: sitting baseline (x1.2) plus about 0.5 kcal per kg per 1000 steps.
+    const st = days[date] && days[date].steps;
+    if (st != null) return Math.round(bmr * 1.2 + st * w * 0.0005);
+    return Math.round(bmr * factor);
   };
   // Workout calories: MET of the sport, adjusted by effort, times her resting burn per hour
   // (Mifflin-St Jeor from weight, height, age and sex) instead of the textbook 1 kcal per kg and hour.
@@ -917,19 +943,20 @@ const toKgFrom = (v, u) => u === 'lb' ? Math.round(v * LB * 1000) / 1000 : v;
 const uNum = (kg, u) => { const v = toU(+kg, u); return (u || UNIT) === 'lb' ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100; };
 const wU = (kg, round) => (round ? Math.round(toU(kg)) : uNum(kg)) + ' ' + UNIT;
 const kgTxt = (s, u) => has(s.kg) ? uNum(s.kg, u) + (has(s.kgTo) ? '–' + uNum(s.kgTo, u) : '') : null;
-const fmtSet = (s, u) => has(s.secs) ? (kgTxt(s, u) ? kgTxt(s, u) + ' · ' : '') + s.secs + ' s' : (kgTxt(s, u) || '–') + '×' + (has(s.reps) ? s.reps : '–');
-const fmtSetLong = (s, u) => (kgTxt(s, u) ? kgTxt(s, u) + ' ' + (u || UNIT) : 'bodyweight') + (has(s.secs) ? ' for ' + s.secs + ' s' : ' × ' + (has(s.reps) ? s.reps : '?'));
-const blankSet = () => ({ kg: '', kgTo: '', reps: '', secs: '' });
-const newEx = extra => Object.assign({ name: '', range: false, unit: UNIT, sets: [blankSet()] }, extra || {});
-const toEditSets = (sets, u) => (sets || []).map(s => ({ kg: has(s.kg) ? uNum(s.kg, u) : '', kgTo: has(s.kgTo) ? uNum(s.kgTo, u) : '', reps: has(s.reps) ? s.reps : '', secs: has(s.secs) ? s.secs : '' }));
+const fmtSet = (s, u) => (s.warm ? 'W ' : '') + (has(s.secs) ? (kgTxt(s, u) ? kgTxt(s, u) + ' · ' : '') + s.secs + ' s' : (kgTxt(s, u) || '–') + '×' + (has(s.reps) ? s.reps : '–'));
+const fmtSetLong = (s, u) => (kgTxt(s, u) ? kgTxt(s, u) + ' ' + (u || UNIT) : 'bodyweight') + (has(s.secs) ? ' for ' + s.secs + ' s' : ' × ' + (has(s.reps) ? s.reps : '?')) + (s.warm ? ' (warm-up)' : '');
+const blankSet = () => ({ kg: '', kgTo: '', reps: '', secs: '', warm: false });
+const newEx = extra => Object.assign({ name: '', range: false, unit: UNIT, mode: 'reps', sets: [blankSet()] }, extra || {});
+const toEditSets = (sets, u) => (sets || []).map(s => ({ kg: has(s.kg) ? uNum(s.kg, u) : '', kgTo: has(s.kgTo) ? uNum(s.kgTo, u) : '', reps: has(s.reps) ? s.reps : '', secs: has(s.secs) ? s.secs : '', warm: !!s.warm }));
+const exMode = e => e.mode || ((e.sets || []).some(s => has(s.secs)) ? 'time' : 'reps');
 // Circuit exercises are edited as one row (weight and reps or seconds per round); cleanEx repeats it for every round.
 const toEditEx = e => {
-  const u = e.unit || UNIT, sets = toEditSets(e.sets, u);
-  if (e.cycle) return { name: e.name || '', unit: u, range: false, cycle: true, rounds: e.rounds || Math.max(1, sets.length), mode: e.mode || (sets[0] && has(sets[0].secs) ? 'time' : 'reps'), sets: [sets[0] || blankSet()] };
-  return { name: e.name || '', unit: u, range: (e.sets || []).some(s => has(s.kgTo)), sets: sets.length ? sets : [blankSet()] };
+  const u = e.unit || UNIT, sets = toEditSets(e.sets, u), mode = exMode(e);
+  if (e.cycle) return { name: e.name || '', unit: u, range: false, cycle: true, rounds: e.rounds || Math.max(1, sets.length), mode, sets: [Object.assign(sets[0] || blankSet(), { warm: false })] };
+  return { name: e.name || '', unit: u, mode, ss: !!e.ss, range: (e.sets || []).some(s => has(s.kgTo)), sets: sets.length ? sets : [blankSet()] };
 };
 const cleanEx = exs => exs.map(e => {
-  const u = e.unit || 'kg';
+  const u = e.unit || 'kg', mode = e.mode || 'reps';
   const sets = e.sets.map(s => {
     let a = num(s.kg), b = e.range ? num(s.kgTo) : null;
     if (a != null) a = toKgFrom(a, u);
@@ -938,13 +965,15 @@ const cleanEx = exs => exs.map(e => {
     if (a != null && b != null && b < a) { const t = a; a = b; b = t; }
     if (b === a) b = null;
     const o = { kg: a, kgTo: b, reps: num(s.reps) };
-    if (e.cycle && e.mode === 'time') { o.reps = null; o.secs = num(s.secs); }
+    if (mode === 'time') { o.reps = null; o.secs = num(s.secs); }
+    if (s.warm && !e.cycle) o.warm = true;
     return o;
   }).filter(s => s.kg != null || s.reps != null || s.secs != null);
-  const out = { name: (e.name || '').trim(), unit: u, range: !!e.range, sets };
+  const out = { name: (e.name || '').trim(), unit: u, mode, range: !!e.range, sets };
+  if (e.ss && !e.cycle) out.ss = true;
   if (e.cycle) {
     const one = sets[0] || { kg: null, kgTo: null, reps: null };
-    Object.assign(out, { cycle: true, rounds: e.rounds || 1, mode: e.mode || 'reps', sets: Array.from({ length: e.rounds || 1 }, () => Object.assign({}, one)) });
+    Object.assign(out, { cycle: true, rounds: e.rounds || 1, sets: Array.from({ length: e.rounds || 1 }, () => Object.assign({}, one)) });
   }
   return out;
 }).filter(e => e.name);
@@ -956,6 +985,7 @@ function strengthData(W) {
       const name = (ex.name || '').trim(); if (!name) continue;
       let best = null, bestSet = null, vol = 0;
       for (const s of ex.sets || []) {
+        if (s.warm) continue;
         const ak = avgKg(s); if (ak && s.reps) vol += ak * s.reps;
         const v = e1rm(topKg(s), +s.reps); if (v && (best == null || v > best)) { best = v; bestSet = s; }
       }
@@ -1355,6 +1385,16 @@ const BASE_METRICS = [
   { k: 'rating', group: 'Training', label: 'Session rating', unit: '/5', dec: 1, agg: 'avg', good: 1, get: d => d && (d.workouts || []).length ? avgOf(d.workouts, 'rating') : null },
   { k: 'rpe', group: 'Training', label: 'Effort (RPE)', unit: '/10', dec: 1, agg: 'avg', good: 0, get: d => d && (d.workouts || []).length ? avgOf(d.workouts, 'rpe') : null },
   { k: 'wkcal', group: 'Training', label: 'Calories burned in workouts', unit: 'kcal', dec: 0, agg: 'sum', good: 1, get: (d, date, c) => date >= c.firstDate ? c.en.day(date).workouts : null },
+  { k: 'rhr', group: 'Recovery', label: 'Resting heart rate', unit: 'bpm', dec: 0, agg: 'avg', good: -1, get: d => d && d.body ? d.body.rhr : null },
+  { k: 'hrv', group: 'Recovery', label: 'HRV', unit: 'ms', dec: 0, agg: 'avg', good: 1, get: d => d && d.body ? d.body.hrv : null },
+  { k: 'sleepq', group: 'Recovery', label: 'Sleep quality', unit: '/5', dec: 1, agg: 'avg', good: 1, get: d => d ? d.sleepQ : null },
+  { k: 'bed', group: 'Recovery', label: 'Bedtime (hours after 18:00)', unit: 'h', dec: 1, agg: 'avg', good: -1, get: d => d && d.bedtime ? ((minutesOf(d.bedtime) - 1080 + 1440) % 1440) / 60 : null },
+  { k: 'stress', group: 'Wellbeing', label: 'Stress', unit: '/5', dec: 1, agg: 'avg', good: -1, get: d => d ? d.stress : null },
+  { k: 'steps', group: 'Activity', label: 'Steps', unit: '', dec: 0, agg: 'avg', good: 1, get: d => d ? d.steps : null },
+  { k: 'h2o', group: 'Food', label: 'Water', unit: 'l', dec: 1, agg: 'avg', good: 1, get: d => d ? d.h2o : null },
+  { k: 'caffeine', group: 'Food', label: 'Caffeinated drinks', unit: '', dec: 1, agg: 'avg', good: 0, get: d => d ? d.caffeine : null },
+  { k: 'protein', group: 'Food', label: 'Protein', unit: 'g', dec: 0, agg: 'avg', good: 1, get: d => d && (d.meals || []).some(m => m.protein != null) ? sum(d.meals.map(m => m.protein || 0)) : null },
+  { k: 'bbt', group: 'Cycle', label: 'Basal body temperature', unit: '°C', dec: 2, agg: 'avg', good: 0, get: d => d ? d.bbt : null },
 ];
 function metricList(S, A, book) {
   const counts = {};
@@ -1398,6 +1438,20 @@ function buildSeries(metric, cx, range) {
 }
 
 /* ---------- notifications ---------- */
+/* deload hint: two weeks of high effort while session ratings fall (or resting heart rate climbs) */
+function deloadCheck(days, today) {
+  const span = (a, b) => { const W = []; const R = []; for (let d = addDays(today, -a); d <= addDays(today, -b); d = addDays(d, 1)) { const x = days[d]; if (!x) continue; (x.workouts || []).forEach(w => W.push(w)); if (x.body && x.body.rhr != null) R.push(x.body.rhr); } return { W, R }; };
+  const now = span(13, 0), before = span(41, 14);
+  const rpes = now.W.filter(w => w.rpe).map(w => w.rpe);
+  if (now.W.length < 4 || rpes.length < 3 || before.W.length < 4) return null;
+  const rpe = mean(rpes), rNow = mean(now.W.map(w => w.rating)), rBefore = mean(before.W.map(w => w.rating));
+  const hrUp = now.R.length >= 4 && before.R.length >= 6 ? mean(now.R) - mean(before.R) : 0;
+  if (rpe < 7.5 || (rBefore - rNow < 0.5 && hrUp < 3)) return null;
+  const why = [`effort averaged ${f1(rpe)} out of 10 over the last two weeks`];
+  if (rBefore - rNow >= 0.5) why.push(`your session ratings dropped from ${f1(rBefore)} to ${f1(rNow)}`);
+  if (hrUp >= 3) why.push(`your resting heart rate is ${Math.round(hrUp)} bpm above the weeks before`);
+  return { title: 'Time for an easier week?', text: cap(why.join(', and ')) + '. A deload week with about half the sets, or lighter weights at the same reps, usually brings performance back up.' };
+}
 function buildNotes(cx, fc, np, demo, notify) {
   const { days, model, F, today } = cx;
   const pre = demo ? 'demo:' : '';
@@ -1423,6 +1477,8 @@ function buildNotes(cx, fc, np, demo, notify) {
       text: [plural(s.workouts, 'workout') + (s.minutes ? ' (' + fmtMin(s.minutes) + ')' : ''), s.mood.length ? 'mood ' + f1(mean(s.mood)) : null, s.energy.length ? 'energy ' + f1(mean(s.energy)) : null, s.kin.length ? fmtN(mean(s.kin)) + ' kcal eaten a day' : null].filter(Boolean).join(', ') + '. Details under Trends.',
     });
   }
+  const dl = deloadCheck(days, today);
+  if (dl) notes.push({ id: pre + 'dl-' + weekStart(today), kind: 'pattern', title: dl.title, text: dl.text });
   F.slice(0, 6).forEach(f => notes.push({ id: pre + 'in-' + f.id, kind: 'pattern', ph: f.ph, title: 'New pattern: ' + f.title, text: f.text }));
   if (new Date().getHours() >= 18 && !hasCheckin(days[today])) notes.push({ id: pre + 'rm-' + today, kind: 'reminder', title: 'How was today?', text: 'A ten-second check-in of mood and energy keeps your patterns accurate.' });
   const nf = Object.assign({}, NOTIFY_DEFAULT, notify || {});
@@ -1533,6 +1589,9 @@ const DEMO_TEMPLATES = female => {
 
 /* ---------- icons ---------- */
 const ICONS = {
+  clock: html`<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5"/>`,
+  target: html`<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>`,
+  trophy: html`<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 3M16 6h3a3 3 0 0 1-3 3M12 13v4M8.5 20h7M10 17h4"/>`,
   today: html`<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/>`,
   log: html`<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/>`,
   cycle: html`<path d="M12 4a8 8 0 1 1-7.6 5.5"/><circle cx="12" cy="4" r="1.8" fill="currentColor"/>`,
@@ -1795,6 +1854,7 @@ const WIDGETS = [
   { id: 'forecast', label: 'Forecast', sub: 'Cycle ring or month calendar with the day’s forecast', sizes: ['L'] },
   { id: 'outlook', label: 'Next 7 days', sub: 'Phases and expected sessions', sizes: ['L'], female: true },
   { id: 'quick', label: 'Quick log', sub: 'One tap to log anything', sizes: ['L'] },
+  { id: 'goals', label: 'Goals', sub: 'Your goals and how close you are', sizes: ['L'] },
   { id: 'workouts', label: 'Your workouts', sub: 'Start a saved workout with one tap', sizes: ['L', 'S'] },
   { id: 'weight', label: 'Weight', sub: 'Latest weight and the last 30 days', sizes: ['S', 'L'] },
   { id: 'calories', label: 'Calories today', sub: 'Eaten against burned', sizes: ['S', 'L'] },
@@ -1805,10 +1865,10 @@ const WIDGETS = [
 ].filter(w => !(WEB && w.id === 'ask'));
 const WG = Object.fromEntries(WIDGETS.map(w => [w.id, w]));
 const DEFAULT_HOME = [
-  { id: 'forecast', size: 'L' }, { id: 'outlook', size: 'L' }, { id: 'quick', size: 'L' },
+  { id: 'forecast', size: 'L' }, { id: 'outlook', size: 'L' }, { id: 'quick', size: 'L' }, { id: 'goals', size: 'L' },
   { id: 'weight', size: 'S' }, { id: 'calories', size: 'S' }, { id: 'week', size: 'L' }, { id: 'patterns', size: 'L' },
 ];
-const CHART_CHOICES = ['weight', 'fat', 'muscle', 'energy', 'mood', 'sleep', 'sessions', 'minutes', 'rating', 'kin', 'bal', 'cravings'];
+const CHART_CHOICES = ['weight', 'fat', 'muscle', 'rhr', 'hrv', 'steps', 'stress', 'sleepq', 'protein', 'h2o', 'energy', 'mood', 'sleep', 'sessions', 'minutes', 'rating', 'kin', 'bal', 'cravings'];
 
 function Spark({ pts, color }) {
   if (!pts || pts.length < 2) return html`<p class="caption">Not enough entries for a line yet.</p>`;
@@ -1841,6 +1901,83 @@ function QuickSheet({ female, templates, book, close, openLog, startWorkout, tod
       ${templates.length ? html`<span class="kicker">Start a saved workout</span>
         <div class="chips">${templates.map(t => html`<button type="button" class="chip" onClick=${() => { close(); startWorkout(t.id); }}>${t.name}</button>`)}</div>` : null}
     </div>`;
+}
+
+/* goals: a lift, workouts per week or a body weight */
+const GOAL_KINDS = [['lift', 'Lift'], ['weekly', 'Workouts per week'], ['weight', 'Body weight']];
+function goalProgress(g, days, today) {
+  if (g.kind === 'lift') {
+    const name = (g.ex || '').toLowerCase(); let cur = 0;
+    for (const d of Object.keys(days)) for (const w of days[d].workouts || []) for (const e of w.exercises || []) if ((e.name || '').toLowerCase() === name) cur = Math.max(cur, exBest(e).kg);
+    const u = g.unit || 'kg';
+    return { frac: g.target ? cur / g.target : 0, line: (cur ? uNum(cur, u) : 0) + ' of ' + uNum(g.target, u) + ' ' + u, done: cur >= g.target - 0.01 };
+  }
+  if (g.kind === 'weekly') {
+    const ws = weekStart(today); let n = 0;
+    for (let d = ws; d <= today; d = addDays(d, 1)) n += days[d] ? (days[d].workouts || []).length : 0;
+    let hit = 0;
+    for (let k = 1; k <= 4; k++) { const s = addDays(ws, -7 * k); let c = 0; for (let i = 0; i < 7; i++) { const x = days[addDays(s, i)]; c += x ? (x.workouts || []).length : 0; } if (c >= g.target) hit++; }
+    return { frac: n / g.target, line: n + ' of ' + g.target + ' this week · reached in ' + hit + ' of the last 4 weeks', done: n >= g.target };
+  }
+  let cur = null;
+  for (const d of Object.keys(days).sort()) if (days[d].body && days[d].body.weight != null) cur = days[d].body.weight;
+  if (cur == null) return { frac: 0, line: 'Log your weight to track this goal', done: false };
+  const span = (g.start || cur) - g.target;
+  const frac = Math.abs(span) < 0.05 ? 1 : ((g.start || cur) - cur) / span;
+  return { frac, line: fmtN(cur, 1) + ' kg now, goal ' + fmtN(g.target, 1) + ' kg', done: span >= 0 ? cur <= g.target : cur >= g.target };
+}
+function GoalEditor({ book, days, onSave, onCancel }) {
+  const [kind, setKind] = useState('lift');
+  const [ex, setEx] = useState('');
+  const [target, setTarget] = useState('');
+  const [unit, setUnit] = useState(UNIT);
+  const [by, setBy] = useState('');
+  const [err, setErr] = useState('');
+  const save = () => {
+    const t = num(target);
+    if (kind === 'lift' && !ex) return setErr('Choose the exercise.');
+    if (!(t > 0)) return setErr(kind === 'weekly' ? 'Enter how many workouts a week.' : 'Enter the target weight.');
+    let start = null;
+    if (kind === 'weight') for (const d of Object.keys(days).sort()) if (days[d].body && days[d].body.weight != null) start = days[d].body.weight;
+    onSave({ id: uid(), kind, ex: kind === 'lift' ? ex : null, unit: kind === 'lift' ? unit : 'kg', target: kind === 'lift' ? toKgFrom(t, unit) : t, start, by: by || null, created: todayISO() });
+  };
+  return html`<div class="ex">
+    <${Seg} items=${GOAL_KINDS} value=${kind} onChange=${k => { setKind(k); setErr(''); }} label="Kind of goal"/>
+    ${kind === 'lift' ? html`<div class="field"><label class="lbl" for="gl-ex">Exercise</label>
+      <select id="gl-ex" value=${ex} onChange=${e => setEx(e.target.value)}><option value="">Choose an exercise</option>
+        ${book.own.length ? html`<optgroup label="My exercises">${book.own.map(n => html`<option value=${n}>${n}</option>`)}</optgroup>` : null}
+        <optgroup label="All exercises (A–Z)">${book.allEx.map(n => html`<option value=${n}>${n}</option>`)}</optgroup></select></div>` : null}
+    <div class="row al-top">
+      <div class="field"><label class="lbl" for="gl-t">${kind === 'weekly' ? 'Workouts a week' : kind === 'lift' ? 'Target weight (' + unit + ')' : 'Target body weight (kg)'}</label>
+        <input id="gl-t" type="number" inputmode="decimal" min="0" step=${kind === 'weekly' ? 1 : 0.5} value=${target} onInput=${e => setTarget(e.target.value)} placeholder=${kind === 'weekly' ? '4' : kind === 'lift' ? '70' : '60'}/></div>
+      ${kind === 'lift' ? html`<div class="field"><span class="lbl">Unit</span><${UnitSwitch} value=${unit} onChange=${setUnit}/></div>` : null}
+      ${kind !== 'weekly' ? html`<div class="field"><label class="lbl" for="gl-by">By <span class="opt">optional</span></label><input id="gl-by" type="date" value=${by} onInput=${e => setBy(e.target.value)}/></div>` : null}
+    </div>
+    ${err ? html`<p class="err">${err}</p>` : null}
+    <div class="row"><button type="button" class="btn small" onClick=${save}>Save goal</button><button type="button" class="btn small ghost" onClick=${onCancel}>Cancel</button></div>
+  </div>`;
+}
+function GoalsCard({ cx, readOnly }) {
+  const { days, today, book } = cx;
+  const goals = book.goals || [];
+  const [adding, setAdding] = useState(false);
+  const [armed, arm, disarm] = useArm();
+  return html`<section class="card" aria-labelledby="gl-title">
+    <div class="card-head"><h2 id="gl-title">Goals</h2>${adding || readOnly || !book.saveGoals ? null : html`<button class="btn ghost small" onClick=${() => setAdding(true)}><${Icon} n="plus"/>New goal</button>`}</div>
+    ${adding ? html`<${GoalEditor} book=${book} days=${days} onCancel=${() => setAdding(false)} onSave=${async g => { if (await book.saveGoals(goals.concat(g))) setAdding(false); }}/>` : null}
+    ${goals.length ? html`<div class="stack" style="gap:14px">${goals.map(g => {
+      const p = goalProgress(g, days, today);
+      const title = g.kind === 'lift' ? g.ex : g.kind === 'weekly' ? plural(g.target, 'workout') + ' a week' : 'Body weight ' + fmtN(g.target, 1) + ' kg';
+      const left = g.by ? diffDays(g.by, today) : null;
+      const pct = Math.round(clamp(p.frac, 0, 1) * 100);
+      return html`<div class="goal">
+        <div class="kv"><span><b>${title}</b>${p.done ? ' · reached' : ''}</span>
+          <button class=${'btn small ' + (armed === g.id ? 'danger' : 'ghost')} disabled=${readOnly} onClick=${() => { if (armed !== g.id) return arm(g.id); disarm(); book.saveGoals(goals.filter(x => x.id !== g.id)); }}>${armed === g.id ? 'Confirm' : 'Remove'}</button></div>
+        <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${pct} aria-label=${title}><span style=${'width:' + pct + '%'}></span></div>
+        <span class="caption">${p.line}${left != null ? (left >= 0 ? ' · ' + plural(left, 'day') + ' left (by ' + fmtDate(g.by) + ')' : ' · deadline passed') : ''}</span>
+      </div>`;
+    })}</div>` : adding ? null : html`<p class="caption">Set a goal, for example Squat 70 kg by March, 4 workouts a week or a body weight. PT shows how close you are.</p>`}
+  </section>`;
 }
 
 function Today({ cx, fc, np, look, go, openLog, home, saveHome, metrics, templates, startWorkout, askFromHome, readOnly }) {
@@ -1883,6 +2020,7 @@ function Today({ cx, fc, np, look, go, openLog, home, saveHome, metrics, templat
   };
 
   const W = {
+    goals: () => html`<${GoalsCard} cx=${cx} readOnly=${readOnly}/>`,
     forecast: () => html`<section class="card" aria-labelledby="fc-title">
       <div class="card-head"><span class="kicker">${fmtLong(today)}</span>
         <span class="pills">${fc.phase ? html`<${PhasePill} k=${fc.phase} day=${fc.day}/>` : null}<span class="pill plain">${fc.personal ? 'From your data' : 'General pattern'}</span></span>
@@ -2120,17 +2258,59 @@ function Finding({ f }) {
 }
 
 /* ---------- Log forms ---------- */
-function CheckinForm({ day, saveDay, toast, readOnly, female }) {
+/* "+ Add" chip that opens a small text field; onAdd returns the new key (or null) */
+function AddChip({ placeholder, label, onAdd, readOnly }) {
+  const [txt, setTxt] = useState(null);
+  const go = async () => { if (!txt || !txt.trim()) return; if (await onAdd(txt)) setTxt(null); };
+  if (txt === null) return html`<button type="button" class="chip add" disabled=${readOnly} onClick=${() => setTxt('')}><${Icon} n="plus"/>Add</button>`;
+  return html`<span class="ex-top" style="flex-basis:100%">
+    <input aria-label=${label || 'New entry'} placeholder=${placeholder || ''} value=${txt} onInput=${e => setTxt(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') setTxt(null); }}/>
+    <button type="button" class="btn small" disabled=${!txt.trim()} onClick=${go}>Add</button>
+    <button type="button" class="btn small ghost" onClick=${() => setTxt(null)}>Cancel</button>
+  </span>`;
+}
+function MultiChips({ items, value, onChange, add }) {
+  const v = value || [];
+  return html`<div class="chips">
+    ${items.map(it => html`<button type="button" class="chip" aria-pressed=${v.includes(it.k) ? 'true' : 'false'} onClick=${() => onChange(v.includes(it.k) ? v.filter(x => x !== it.k) : v.concat(it.k))}>${it.label}</button>`)}
+    ${add || null}
+  </div>`;
+}
+
+const STRESS = ['Calm', 'Low', 'Some', 'High', 'Very high'];
+const SLEEPQ = ['Poor', 'Light', 'Okay', 'Good', 'Deep'];
+const PAIN_LEVEL = ['Niggle', 'Sore', 'Painful'];
+const BODY_PARTS = ['Neck', 'Shoulder', 'Upper back', 'Lower back', 'Elbow', 'Wrist', 'Hip', 'Knee', 'Ankle', 'Foot', 'Hamstring', 'Calf'].map(l => ({ k: slug(l), label: l }));
+
+function CheckinForm({ day, saveDay, toast, readOnly, female, book }) {
+  const str = v => v == null ? '' : String(v);
   const [mood, setMood] = useState(day.mood);
   const [energy, setEnergy] = useState(day.energy);
-  const [sleep, setSleep] = useState(day.sleep == null ? '' : String(day.sleep));
-  const [sym, setSym] = useState((day.symptoms || []).filter(k => !PERIOD_SYM.includes(k)));
+  const [stress, setStress] = useState(day.stress == null ? null : day.stress);
+  const [sleep, setSleep] = useState(str(day.sleep));
+  const [sleepQ, setSleepQ] = useState(day.sleepQ == null ? null : day.sleepQ);
+  const [bed, setBed] = useState(day.bedtime || '');
+  const [steps, setSteps] = useState(str(day.steps));
+  const [sym, setSym] = useState((day.symptoms || []).filter(k => !PERIOD_SYM.includes(k) && !(SY[k] && SY[k].period)));
+  const p0 = day.pain || {};
+  const [parts, setParts] = useState(p0.parts || []);
+  const [pLevel, setPLevel] = useState(p0.level || null);
+  const [pNote, setPNote] = useState(p0.note || '');
   const [note, setNote] = useState(day.note || '');
   const [busy, setBusy] = useState(false);
+  const symList = book && book.symptoms ? book.symptoms : SYMPTOMS.filter(s => !s.period);
+  const partList = BODY_PARTS.concat((book && book.bodyParts) || []);
   const save = async () => {
     const d = clone(day);
-    const sl = num(sleep);
-    Object.assign(d, { mood, energy, sleep: sl == null ? null : clamp(sl, 0, 16), symptoms: (day.symptoms || []).filter(k => PERIOD_SYM.includes(k)).concat(sym), note: note.trim() });
+    const sl = num(sleep), stp = num(steps);
+    const keepPeriod = (day.symptoms || []).filter(k => PERIOD_SYM.includes(k) || (SY[k] && SY[k].period));
+    Object.assign(d, {
+      mood, energy, stress, sleep: sl == null ? null : clamp(sl, 0, 16), sleepQ, bedtime: bed || null,
+      steps: stp == null ? null : Math.round(clamp(stp, 0, 100000)),
+      symptoms: keepPeriod.concat(sym),
+      pain: parts.length || pNote.trim() ? { parts, level: pLevel, note: pNote.trim() } : null,
+      note: note.trim(),
+    });
     setBusy(true);
     if (await saveDay(d)) toast('Check-in saved');
     setBusy(false);
@@ -2138,12 +2318,33 @@ function CheckinForm({ day, saveDay, toast, readOnly, female }) {
   return html`<div class="stack">
     <${Scale} id="sc-mood" label="Mood" labels=${MOOD} value=${mood} onChange=${setMood}/>
     <${Scale} id="sc-energy" label="Energy" labels=${ENERGY} value=${energy} onChange=${setEnergy}/>
-    <div class="row">
-      <div class="field"><label class="lbl" for="ci-sleep">Sleep last night <span class="opt">hours, optional</span></label>
-        <input id="ci-sleep" type="number" inputmode="decimal" min="0" max="16" step="0.5" value=${sleep} onInput=${e => setSleep(e.target.value)} placeholder="7.5"/></div>
+    <${Scale} id="sc-stress" label="Stress (optional)" labels=${STRESS} value=${stress} onChange=${setStress}/>
+    <div class="sub">
+      <h3>Sleep</h3>
+      <div class="row">
+        <div class="field"><label class="lbl" for="ci-sleep">Hours last night</label>
+          <input id="ci-sleep" type="number" inputmode="decimal" min="0" max="16" step="0.5" value=${sleep} onInput=${e => setSleep(e.target.value)} placeholder="7.5"/></div>
+        <div class="field"><label class="lbl" for="ci-bed">Went to bed</label>
+          <input id="ci-bed" type="time" value=${bed} onInput=${e => setBed(e.target.value)}/></div>
+      </div>
+      <${Scale} id="sc-sleepq" label="How well did you sleep?" labels=${SLEEPQ} value=${sleepQ} onChange=${setSleepQ}/>
     </div>
+    <div class="row">
+      <div class="field"><label class="lbl" for="ci-steps">Steps <span class="opt">from your phone or watch</span></label>
+        <input id="ci-steps" type="number" inputmode="numeric" min="0" step="100" value=${steps} onInput=${e => setSteps(e.target.value)} placeholder="8000"/></div>
+    </div>
+    <p class="hint">Steps make the everyday calorie estimate follow your actual day instead of your usual activity level.</p>
     <div class="field"><span class="lbl">Symptoms <span class="opt">optional</span></span>
-      <${Chips} items=${SYMPTOMS.filter(s => !s.period)} value=${sym} onChange=${setSym} multi=${true}/></div>
+      <${MultiChips} items=${symList} value=${sym} onChange=${setSym}
+        add=${book && book.addSymptom ? html`<${AddChip} readOnly=${readOnly} label="New symptom" placeholder="e.g. Dizzy" onAdd=${async t => { const k = await book.addSymptom(t, false); if (k) setSym(v => v.includes(k) ? v : v.concat(k)); return k; }}/>` : null}/></div>
+    <div class="sub">
+      <h3>Pain or injury</h3>
+      <${MultiChips} items=${partList} value=${parts} onChange=${setParts}
+        add=${book && book.addBodyPart ? html`<${AddChip} readOnly=${readOnly} label="New body part" placeholder="e.g. Left forearm" onAdd=${async t => { const k = await book.addBodyPart(t); if (k) setParts(v => v.includes(k) ? v : v.concat(k)); return k; }}/>` : null}/>
+      ${parts.length ? html`<${Scale} id="sc-pain" label="How bad" labels=${PAIN_LEVEL} value=${pLevel} onChange=${setPLevel}/>` : null}
+      ${parts.length ? html`<div class="field"><label class="lbl" for="ci-pain">What happened <span class="opt">optional</span></label>
+        <input id="ci-pain" value=${pNote} onInput=${e => setPNote(e.target.value)} placeholder="e.g. tweaked it on the last squat set"/></div>` : null}
+    </div>
     <div class="field"><label class="lbl" for="ci-note">Note <span class="opt">optional</span></label>
       <textarea id="ci-note" value=${note} onInput=${e => setNote(e.target.value)} placeholder="Anything that stood out today"></textarea></div>
     <div><button class="btn" disabled=${busy || readOnly} onClick=${save}>Save check-in</button></div>
@@ -2153,41 +2354,80 @@ function CheckinForm({ day, saveDay, toast, readOnly, female }) {
 function BodyForm({ day, saveDay, toast, readOnly, last }) {
   const b = day.body || {};
   const str = v => v == null ? '' : String(v);
-  const [v, setV] = useState({ weight: str(b.weight), fat: str(b.fat), muscle: str(b.muscle), water: str(b.water), visceral: str(b.visceral) });
+  const [v, setV] = useState({ weight: str(b.weight), fat: str(b.fat), muscle: str(b.muscle), water: str(b.water), visceral: str(b.visceral), rhr: str(b.rhr), hrv: str(b.hrv) });
   const [open, setOpen] = useState(BODY_FIELDS.some(f => b[f.k] != null) || !!(last && BODY_FIELDS.some(f => last.body[f.k] != null)));
   const [err, setErr] = useState('');
   const set = (k, x) => setV(prev => Object.assign({}, prev, { [k]: x }));
   const save = async () => {
-    const body = { weight: num(v.weight), fat: num(v.fat), muscle: num(v.muscle), water: num(v.water), visceral: num(v.visceral) };
+    const body = { weight: num(v.weight), fat: num(v.fat), muscle: num(v.muscle), water: num(v.water), visceral: num(v.visceral), rhr: num(v.rhr), hrv: num(v.hrv) };
     if (body.weight != null && !(body.weight >= 25 && body.weight <= 300)) return setErr('Enter a weight between 25 and 300 kg.');
     if (body.fat != null && !(body.fat > 2 && body.fat < 70)) return setErr('Body fat should be a percentage between 2 and 70.');
+    if (body.rhr != null && !(body.rhr >= 25 && body.rhr <= 150)) return setErr('Resting heart rate should be between 25 and 150 beats per minute.');
+    if (body.hrv != null && !(body.hrv > 0 && body.hrv <= 300)) return setErr('HRV should be between 1 and 300 ms.');
     setErr('');
     const d = clone(day);
     d.body = Object.values(body).some(x => x != null) ? body : null;
     if (await saveDay(d)) toast(d.body ? 'Body values saved' : 'Body values removed for this day');
   };
-  const lastLine = last ? [last.body.weight != null ? last.body.weight + ' kg' : null, last.body.fat != null ? last.body.fat + ' % fat' : null, last.body.muscle != null ? last.body.muscle + ' kg muscle' : null].filter(Boolean).join(', ') : '';
+  const lb = last ? last.body : {};
+  const lastLine = last ? [lb.weight != null ? lb.weight + ' kg' : null, lb.fat != null ? lb.fat + ' % fat' : null, lb.muscle != null ? lb.muscle + ' kg muscle' : null, lb.rhr != null ? 'resting HR ' + lb.rhr : null, lb.hrv != null ? 'HRV ' + lb.hrv + ' ms' : null].filter(Boolean).join(', ') : '';
   return html`<div class="stack">
     <div class="row">
       <div class="field"><label class="lbl" for="bd-w">Body weight <span class="opt">kg</span></label>
-        <input id="bd-w" type="number" inputmode="decimal" step="0.1" min="25" max="300" value=${v.weight} onInput=${e => set('weight', e.target.value)} placeholder=${last && last.body.weight ? String(last.body.weight) : '63.0'}/></div>
+        <input id="bd-w" type="number" inputmode="decimal" step="0.1" min="25" max="300" value=${v.weight} onInput=${e => set('weight', e.target.value)} placeholder=${lb.weight ? String(lb.weight) : '63.0'}/></div>
     </div>
     ${lastLine ? html`<p class="hint">Last entry (${fmtShort(last.date)}): ${lastLine}. Weigh yourself at the same time of day, ideally in the morning, so days compare.</p>` : html`<p class="hint">Weigh yourself at the same time of day, ideally in the morning, so days compare.</p>`}
+    <div class="sub">
+      <h3>Recovery <span class="opt">from your watch, optional</span></h3>
+      <div class="row">
+        <div class="field"><label class="lbl" for="bd-rhr">Resting heart rate <span class="opt">bpm</span></label>
+          <input id="bd-rhr" type="number" inputmode="numeric" min="25" max="150" step="1" value=${v.rhr} onInput=${e => set('rhr', e.target.value)} placeholder=${lb.rhr ? String(lb.rhr) : '58'}/></div>
+        <div class="field"><label class="lbl" for="bd-hrv">HRV <span class="opt">ms</span></label>
+          <input id="bd-hrv" type="number" inputmode="numeric" min="1" max="300" step="1" value=${v.hrv} onInput=${e => set('hrv', e.target.value)} placeholder=${lb.hrv ? String(lb.hrv) : '55'}/></div>
+      </div>
+      <p class="hint">A resting heart rate above your usual, or an HRV below it, is often the first sign of fatigue, illness or a hard week. Measure the same way each morning.</p>
+    </div>
     <div><button type="button" class="linkbtn small" aria-expanded=${open ? 'true' : 'false'} onClick=${() => setOpen(!open)}>${open ? 'Hide body composition' : 'Add body composition (optional)'}</button></div>
     ${open ? html`<div class="sub">
       <p class="hint">From a smart scale or a body scan. Fill in what you have.</p>
       <div class="row">${BODY_FIELDS.map(f => html`<div class="field"><label class="lbl" for=${'bd-' + f.k}>${f.label} <span class="opt">${f.unit}</span></label>
-        <input id=${'bd-' + f.k} type="number" inputmode="decimal" step=${f.step} min="0" value=${v[f.k]} onInput=${e => set(f.k, e.target.value)} placeholder=${last && last.body[f.k] != null ? String(last.body[f.k]) : ''}/></div>`)}</div>
+        <input id=${'bd-' + f.k} type="number" inputmode="decimal" step=${f.step} min="0" value=${v[f.k]} onInput=${e => set(f.k, e.target.value)} placeholder=${lb[f.k] != null ? String(lb[f.k]) : ''}/></div>`)}</div>
     </div>` : null}
     ${err ? html`<p class="err">${err}</p>` : null}
     <div><button class="btn" disabled=${readOnly} onClick=${save}>Save body values</button></div>
   </div>`;
 }
 
-function PeriodForm({ day, saveDay, toast, readOnly, model, np }) {
+const MUCUS = [{ k: 'dry', label: 'Dry' }, { k: 'sticky', label: 'Sticky' }, { k: 'creamy', label: 'Creamy' }, { k: 'watery', label: 'Watery' }, { k: 'eggwhite', label: 'Egg white' }];
+const OVTEST = [{ k: 'neg', label: 'Negative' }, { k: 'pos', label: 'Positive' }];
+const CONTRACEPTION = [['none', 'None'], ['pill', 'Pill'], ['hormonal-iud', 'Hormonal IUD'], ['implant', 'Implant'], ['ring', 'Ring or patch'], ['injection', 'Injection'], ['copper-iud', 'Copper IUD'], ['other', 'Other']];
+const HORMONAL = ['pill', 'hormonal-iud', 'implant', 'ring', 'injection'];
+function PeriodForm({ day, saveDay, toast, readOnly, model, np, book }) {
+  const str = v => v == null ? '' : String(v);
+  const [bbt, setBbt] = useState(str(day.bbt));
+  const [ov, setOv] = useState(day.ovTest || null);
+  const [mucus, setMucus] = useState(day.mucus || null);
+  const [pill, setPill] = useState(day.pill == null ? null : !!day.pill);
+  const [pnote, setPnote] = useState(day.pNote || '');
+  const [err, setErr] = useState('');
+  const contra = book && book.contraception || 'none';
   const set = async k => {
     const d = clone(day); d.flow = k;
     if (await saveDay(d)) toast(k ? 'Period logged: ' + k : 'Removed the period entry for this day');
+  };
+  const pSyms = book && book.periodSymptoms ? book.periodSymptoms : SYMPTOMS.filter(s => s.period);
+  const toggleSym = async s => {
+    const on = (day.symptoms || []).includes(s.k);
+    const d = clone(day); d.symptoms = on ? (d.symptoms || []).filter(k => k !== s.k) : (d.symptoms || []).concat(s.k);
+    if (await saveDay(d)) toast(on ? s.label + ' removed' : s.label + ' saved');
+  };
+  const saveMore = async () => {
+    const t = num(bbt);
+    if (t != null && !(t >= 34.5 && t <= 39)) return setErr('Enter the temperature in °C, between 34.5 and 39.');
+    setErr('');
+    const d = clone(day);
+    Object.assign(d, { bbt: t, ovTest: ov, mucus, pill: contra === 'pill' ? pill : (day.pill == null ? null : day.pill), pNote: pnote.trim() });
+    if (await saveDay(d)) toast('Saved');
   };
   return html`<div class="stack">
     <div class="field"><span class="lbl">Bleeding on this day</span>
@@ -2195,12 +2435,26 @@ function PeriodForm({ day, saveDay, toast, readOnly, model, np }) {
     </div>
     <p class="hint">Log each day you bleed. The first light, medium or heavy day after a break starts a new cycle; spotting alone does not. Use the arrows above to move between days.</p>
     <div class="field"><span class="lbl">Period symptoms <span class="opt">tap to save</span></span>
-      <div class="chips">${SYMPTOMS.filter(s => s.period).map(s => { const on = (day.symptoms || []).includes(s.k); return html`<button type="button" class="chip" disabled=${readOnly} aria-pressed=${on ? 'true' : 'false'} onClick=${async () => {
-        const d = clone(day); d.symptoms = on ? (d.symptoms || []).filter(k => k !== s.k) : (d.symptoms || []).concat(s.k);
-        if (await saveDay(d)) toast(on ? s.label + ' removed' : s.label + ' saved');
-      }}>${s.label}</button>`; })}</div>
+      <div class="chips">${pSyms.map(s => { const on = (day.symptoms || []).includes(s.k); return html`<button type="button" class="chip" disabled=${readOnly} aria-pressed=${on ? 'true' : 'false'} onClick=${() => toggleSym(s)}>${s.label}</button>`; })}
+        ${book && book.addSymptom ? html`<${AddChip} readOnly=${readOnly} label="New period symptom" placeholder="e.g. Heavy legs" onAdd=${async t => { const k = await book.addSymptom(t, true); if (k && !(day.symptoms || []).includes(k)) { const d = clone(day); d.symptoms = (d.symptoms || []).concat(k); await saveDay(d); } return k; }}/>` : null}</div>
     </div>
-    ${np &&!np.inPeriod && np.daysUntil >= -10 ? html`<p class="hint">Next period expected around <b>${fmtDate(np.date)}</b> (usual cycle: ${model.st.avgLen} days).</p>` : null}
+    <div class="sub">
+      <h3>More cycle tracking <span class="opt">optional</span></h3>
+      ${contra === 'pill' ? html`<label class="switch small"><input type="checkbox" checked=${!!pill} onChange=${e => setPill(e.target.checked)}/>Took the pill today</label>` : null}
+      ${HORMONAL.includes(contra) ? html`<p class="hint">You use hormonal contraception (Settings, Cycle). It evens out the hormone swings, so PT treats phase patterns as rough guides.</p>` : null}
+      <div class="row">
+        <div class="field"><label class="lbl" for="pe-bbt">Basal body temperature <span class="opt">°C, on waking</span></label>
+          <input id="pe-bbt" type="number" inputmode="decimal" min="34.5" max="39" step="0.01" value=${bbt} onInput=${e => setBbt(e.target.value)} placeholder="36.45"/></div>
+      </div>
+      <div class="field"><span class="lbl">Ovulation test</span><${Chips} items=${OVTEST} value=${ov} onChange=${k => setOv(ov === k ? null : k)}/></div>
+      <div class="field"><span class="lbl">Cervical mucus</span><${Chips} items=${MUCUS} value=${mucus} onChange=${k => setMucus(mucus === k ? null : k)}/></div>
+      <p class="hint">A rise of about 0.2 °C that holds for three days, a positive test and egg-white mucus all point to ovulation.</p>
+      <div class="field"><label class="lbl" for="pe-note">Note <span class="opt">optional</span></label>
+        <textarea id="pe-note" value=${pnote} onInput=${e => setPnote(e.target.value)} placeholder="e.g. cramps eased after a walk"></textarea></div>
+      ${err ? html`<p class="err">${err}</p>` : null}
+      <div><button class="btn ghost" disabled=${readOnly} onClick=${saveMore}>Save</button></div>
+    </div>
+    ${np && !np.inPeriod && np.daysUntil >= -10 ? html`<p class="hint">Next period expected around <b>${fmtDate(np.date)}</b> (usual cycle: ${model.st.avgLen} days).</p>` : null}
   </div>`;
 }
 
@@ -2213,6 +2467,17 @@ function DietForm({ day, date, saveDay, toast, readOnly, en, book }) {
   const [cType, setCType] = useState(null);
   const [cInt, setCInt] = useState(2);
   const [cNew, setCNew] = useState(null);
+  const [prot, setProt] = useState('');
+  const [h2o, setH2o] = useState(day.h2o == null ? '' : String(day.h2o));
+  const [caf, setCaf] = useState(day.caffeine == null ? '' : String(day.caffeine));
+  const [cafT, setCafT] = useState(day.lastCaffeine || '');
+  const saveDrinks = async () => {
+    const d = clone(day);
+    const w = num(h2o), c = num(caf);
+    Object.assign(d, { h2o: w == null ? null : clamp(w, 0, 10), caffeine: c == null ? null : Math.round(clamp(c, 0, 20)), lastCaffeine: c ? (cafT || null) : null });
+    if (await saveDay(d)) toast('Drinks saved');
+  };
+  const protDay = (day.meals || []).some(m => m.protein != null) ? sum((day.meals || []).map(m => m.protein || 0)) : null;
   const [err, setErr] = useState(''); const [cErr, setCErr] = useState('');
   const presets = PORTIONS[type === 'snack' || type === 'drink' ? 'snack' : 'meal'];
   const addMeal = async () => {
@@ -2220,7 +2485,8 @@ function DietForm({ day, date, saveDay, toast, readOnly, en, book }) {
     if (!(k > 0 && k < 6000)) return setErr('Enter an estimate in kcal, for example 600. The size buttons fill in typical values.');
     setErr('');
     const d = clone(day);
-    d.meals = (d.meals || []).concat({ id: uid(), type, kcal: Math.round(k), time, note: note.trim() }).sort(byTime);
+    const pg = num(prot);
+    d.meals = (d.meals || []).concat({ id: uid(), type, kcal: Math.round(k), protein: pg == null ? null : Math.round(pg), time, note: note.trim() }).sort(byTime);
     if (await saveDay(d)) toast(ML[type].label + ' added: ' + fmtN(k) + ' kcal');
   };
   const addCraving = async () => {
@@ -2241,12 +2507,26 @@ function DietForm({ day, date, saveDay, toast, readOnly, en, book }) {
       <div class="field"><label class="lbl" for="dt-time">Time</label><input id="dt-time" type="time" value=${time} onInput=${e2 => setTime(e2.target.value)}/></div>
     </div>
     <div class="field"><label class="lbl" for="dt-note">What was it? <span class="opt">optional</span></label><input id="dt-note" value=${note} onInput=${e2 => setNote(e2.target.value)} placeholder="e.g. pasta with salmon"/></div>
+    <div class="row">
+      <div class="field"><label class="lbl" for="dt-prot">Protein <span class="opt">grams, optional</span></label><input id="dt-prot" type="number" inputmode="numeric" min="0" step="5" value=${prot} onInput=${e2 => setProt(e2.target.value)} placeholder="30"/></div>
+    </div>
     ${err ? html`<p class="err">${err}</p>` : null}
     <div><button class="btn" disabled=${readOnly} onClick=${addMeal}>Add ${ML[type].label.toLowerCase()}</button></div>
     <div class="info">
       <div class="kv"><span>Eaten this day</span><b>${e.in != null ? fmtN(e.in) + ' kcal' : '–'}</b></div>
       <div class="kv"><span>Burned (estimate): base ${fmtN(e.base)} + workouts ${fmtN(e.workouts)}</span><b>${fmtN(e.out)} kcal</b></div>
       <div class="kv"><span>Balance</span><b class=${e.balance == null ? '' : e.balance < 0 ? 'down' : 'up'}>${e.balance == null ? '–' : (e.balance > 0 ? '+' : e.balance < 0 ? '−' : '') + fmtN(Math.abs(e.balance)) + ' kcal'}</b></div>
+      <div class="kv"><span>Protein this day</span><b>${protDay != null ? fmtN(protDay) + ' g' : '–'}</b></div>
+    </div>
+    <div class="sub">
+      <h3>Water and caffeine</h3>
+      <div class="row">
+        <div class="field"><label class="lbl" for="dt-h2o">Water <span class="opt">litres</span></label><input id="dt-h2o" type="number" inputmode="decimal" min="0" max="10" step="0.25" value=${h2o} onInput=${e2 => setH2o(e2.target.value)} placeholder="2"/></div>
+        <div class="field"><label class="lbl" for="dt-caf">Coffee, tea, energy drinks <span class="opt">cups</span></label><input id="dt-caf" type="number" inputmode="numeric" min="0" max="20" step="1" value=${caf} onInput=${e2 => setCaf(e2.target.value)} placeholder="2"/></div>
+        <div class="field"><label class="lbl" for="dt-caft">Last one at</label><input id="dt-caft" type="time" value=${cafT} onInput=${e2 => setCafT(e2.target.value)}/></div>
+      </div>
+      <p class="hint">Caffeine after mid-afternoon often shortens deep sleep. PT sets your last cup against your sleep quality.</p>
+      <div><button class="btn ghost" disabled=${readOnly} onClick=${saveDrinks}>Save drinks</button></div>
     </div>
     <div class="sub">
       <h3>Craving</h3>
@@ -2299,8 +2579,90 @@ function UnitSwitch({ value, onChange, label }) {
     <button type="button" aria-pressed=${value === 'lb' ? 'true' : 'false'} onClick=${() => onChange('lb')}>lbs</button>
   </div>`;
 }
+function ModeSwitch({ value, onChange, label }) {
+  return html`<div class="seg mini unit" role="group" aria-label=${label || 'Reps or time'} style="--n:2">
+    <button type="button" aria-pressed=${value !== 'time' ? 'true' : 'false'} onClick=${() => onChange('reps')}>Reps</button>
+    <button type="button" aria-pressed=${value === 'time' ? 'true' : 'false'} onClick=${() => onChange('time')}>Time</button>
+  </div>`;
+}
+
+/* rest timer: full screen, beep and/or vibration at the end */
+let AUDIO = null;
+const unlockAudio = () => {
+  try {
+    if (!AUDIO) { const C = window.AudioContext || window.webkitAudioContext; if (C) AUDIO = new C(); }
+    if (AUDIO && AUDIO.state === 'suspended') AUDIO.resume();
+  } catch (e) { AUDIO = null; }
+};
+const beep = (n = 3) => {
+  if (!AUDIO) return;
+  for (let i = 0; i < n; i++) {
+    const t = AUDIO.currentTime + i * 0.35;
+    const o = AUDIO.createOscillator(), g = AUDIO.createGain();
+    o.type = 'sine'; o.frequency.value = 880;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+    o.connect(g); g.connect(AUDIO.destination); o.start(t); o.stop(t + 0.27);
+  }
+};
+const CAN_VIBRATE = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+const TIMER_ALERTS = [['beep', 'Beep'], ['vibrate', 'Vibration'], ['both', 'Both']];
+function RestTimer({ book, onClose }) {
+  const pref = book.timer || { secs: 90, alert: 'beep' };
+  const [total, setTotal] = useState(pref.secs || 90);
+  const [end, setEnd] = useState(Date.now() + (pref.secs || 90) * 1000);
+  const [paused, setPaused] = useState(null);
+  const [now, setNow] = useState(Date.now());
+  const [alert, setAlert] = useState(pref.alert || 'beep');
+  const fired = useRef(false);
+  useEffect(() => {
+    const iv = setInterval(() => setNow(Date.now()), 200);
+    let lock = null;
+    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { lock = l; }).catch(() => {}); } catch (e) { /* no wake lock */ }
+    const esc = e => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', esc);
+    return () => { clearInterval(iv); document.removeEventListener('keydown', esc); try { if (lock) lock.release(); } catch (e) { /* ignore */ } };
+  }, []);
+  const left = paused != null ? paused : Math.max(0, Math.ceil((end - now) / 1000));
+  const done = left <= 0;
+  useEffect(() => {
+    if (done && !fired.current) {
+      fired.current = true;
+      if (alert !== 'vibrate' || !CAN_VIBRATE) beep(3);
+      if (alert !== 'beep' && CAN_VIBRATE) navigator.vibrate([400, 150, 400, 150, 400]);
+    }
+  }, [done]);
+  const restart = s => { unlockAudio(); fired.current = false; setTotal(s); setPaused(null); setEnd(Date.now() + s * 1000); if (book.setTimer) book.setTimer({ secs: s, alert }); };
+  const add = d => { if (paused != null) { setPaused(Math.max(0, paused + d)); return; } fired.current = false; setEnd(e => Math.max(Date.now(), e + d * 1000)); setTotal(t => Math.max(5, t + d)); };
+  const pickAlert = a => { setAlert(a); if (book.setTimer) book.setTimer({ secs: total, alert: a }); };
+  const frac = total ? clamp(left / total, 0, 1) : 0;
+  const R = 120, C = 2 * Math.PI * R;
+  return html`<div class=${'rest' + (done ? ' done' : '')} role="dialog" aria-modal="true" aria-label="Rest timer">
+    <div class="rest-in">
+      <p class="kicker">${done ? 'Rest over' : 'Rest'}</p>
+      <div class="rest-ring">
+        <svg viewBox="0 0 280 280" aria-hidden="true"><circle cx="140" cy="140" r=${R} fill="none" stroke="var(--line)" stroke-width="14"/>
+          <circle cx="140" cy="140" r=${R} fill="none" stroke=${done ? 'var(--up)' : 'var(--primary)'} stroke-width="14" stroke-linecap="round" stroke-dasharray=${C} stroke-dashoffset=${C * (1 - frac)} transform="rotate(-90 140 140)"/></svg>
+        <span class="rest-time" aria-live="polite">${done ? 'Go' : Math.floor(left / 60) + ':' + pad(left % 60)}</span>
+      </div>
+      <div class="rest-row">
+        <button type="button" class="btn ghost" onClick=${() => add(-15)}>−15 s</button>
+        ${done ? html`<button type="button" class="btn" onClick=${() => restart(total)}>Again</button>`
+          : html`<button type="button" class="btn" onClick=${() => paused != null ? (setEnd(Date.now() + paused * 1000), setPaused(null)) : setPaused(left)}>${paused != null ? 'Resume' : 'Pause'}</button>`}
+        <button type="button" class="btn ghost" onClick=${() => add(15)}>+15 s</button>
+      </div>
+      <div class="chips" style="justify-content:center">${[60, 90, 120, 180].map(s => html`<button type="button" class="chip" aria-pressed=${total === s ? 'true' : 'false'} onClick=${() => restart(s)}>${s < 120 ? s + ' s' : s / 60 + ' min'}</button>`)}</div>
+      <div class="seg mini" role="group" aria-label="Signal at the end" style="--n:3;max-width:320px;margin:0 auto">
+        ${TIMER_ALERTS.map(([k, l]) => html`<button type="button" aria-pressed=${alert === k ? 'true' : 'false'} onClick=${() => pickAlert(k)}>${l}</button>`)}
+      </div>
+      ${!CAN_VIBRATE && alert !== 'beep' ? html`<p class="caption">This phone does not let web apps vibrate (iPhone), so PT beeps instead.</p>` : null}
+      <button type="button" class="btn ghost" onClick=${onClose}>Close timer</button>
+    </div>
+  </div>`;
+}
 
 function ExerciseEditor({ exs, setExs, history, date, book, onAddExercise, lastSession }) {
+  const [timer, setTimer] = useState(false);
+  const openTimer = () => { unlockAudio(); setTimer(true); };
   const upd = (i, fn) => setExs(list => list.map((e, j) => j === i ? fn(clone(e)) : e));
   const last = name => {
     const h = history[(name || '').trim().toLowerCase()];
@@ -2310,7 +2672,8 @@ function ExerciseEditor({ exs, setExs, history, date, book, onAddExercise, lastS
   };
   const step = (v, d) => has(v) ? Math.max(0, Math.round((+v + d) * 10) / 10) : v;
   const nudge = (i, dk, dr) => upd(i, x => {
-    x.sets.forEach(s => { if (dk) { s.kg = step(s.kg, dk); s.kgTo = step(s.kgTo, dk); } if (dr) s.reps = has(s.reps) ? Math.max(0, +s.reps + dr) : s.reps; });
+    const k = x.mode === 'time' ? 'secs' : 'reps';
+    x.sets.forEach(s => { if (dk) { s.kg = step(s.kg, dk); s.kgTo = step(s.kgTo, dk); } if (dr) s[k] = has(s[k]) ? Math.max(0, +s[k] + dr) : s[k]; });
     return x;
   });
   // kg or lbs per exercise; the last choice becomes the default for the next one.
@@ -2323,55 +2686,50 @@ function ExerciseEditor({ exs, setExs, history, date, book, onAddExercise, lastS
     x.unit = u;
     return x;
   }) || (book.setUnit && book.setUnit(u));
+  const setMode = (i, m) => upd(i, x => { x.mode = m; return x; });
   const blank = !exs.some(e => e.name);
   // Circuit: every exercise in the box once, then the next round. Weight and reps (or seconds) are entered once.
   const circ = exs.map((e, i) => [e, i]).filter(([e]) => e.cycle);
   const solo = exs.map((e, i) => [e, i]).filter(([e]) => !e.cycle);
   const cOn = circ.length > 0;
   const rounds = cOn ? circ[0][0].rounds || 3 : 3;
-  const mode = cOn ? circ[0][0].mode || 'reps' : 'reps';
-  const allC = fn => setExs(list => list.map(e => e.cycle ? fn(clone(e)) : e));
-  const setRounds = n => allC(x => { x.rounds = Math.max(1, Math.min(20, n)); return x; });
-  const setMode = m => allC(x => { x.mode = m; return x; });
+  const setRounds = n => setExs(list => list.map(e => e.cycle ? Object.assign(clone(e), { rounds: Math.max(1, Math.min(20, n)) }) : e));
   const circuitOn = on => setExs(list => {
     if (on) {
       const named = list.filter(e => e.name);
       const base = named.length ? named : [newEx()];
-      return base.map(e => Object.assign(clone(e), { cycle: true, rounds: 3, mode: 'reps', range: false, sets: [Object.assign(blankSet(), e.sets[0] || {})] }));
+      return base.map(e => Object.assign(clone(e), { cycle: true, ss: false, rounds: 3, range: false, sets: [Object.assign(blankSet(), e.sets.find(s => !s.warm) || e.sets[0] || {}, { warm: false })] }));
     }
     return list.map(e => e.cycle ? Object.assign(clone(e), { cycle: false, sets: Array.from({ length: e.rounds || 1 }, () => Object.assign({}, e.sets[0])) }) : e);
   });
-  const toCircuit = i => upd(i, x => Object.assign(x, { cycle: true, rounds, mode, range: false, sets: [Object.assign(blankSet(), x.sets[0] || {})] }));
+  const toCircuit = i => upd(i, x => Object.assign(x, { cycle: true, ss: false, rounds, range: false, sets: [Object.assign(blankSet(), x.sets.find(s => !s.warm) || x.sets[0] || {}, { warm: false })] }));
   const outOfCircuit = i => upd(i, x => Object.assign(x, { cycle: false, sets: Array.from({ length: x.rounds || 1 }, () => Object.assign({}, x.sets[0])) }));
   const val = (i, k) => e => { const v = e.target.value; upd(i, x => { x.sets[0][k] = v; return x; }); };
-  const T = mode === 'time';
 
   const circuitBox = html`<div class="ex cyc">
     <div class="cyc-head">
-      <div class="seg mini" role="group" aria-label="Log reps or time" style="--n:2">
-        <button type="button" aria-pressed=${T ? 'false' : 'true'} onClick=${() => setMode('reps')}>Reps</button>
-        <button type="button" aria-pressed=${T ? 'true' : 'false'} onClick=${() => setMode('time')}>Time (seconds)</button>
-      </div>
+      <b>Circuit</b>
       <span class="stepper" role="group" aria-label="Number of rounds">
         <button type="button" aria-label="One round less" onClick=${() => setRounds(rounds - 1)}>−</button>
         <span aria-live="polite">${plural(rounds, 'round')}</span>
         <button type="button" aria-label="One round more" onClick=${() => setRounds(rounds + 1)}>+</button></span>
     </div>
-    ${circ.map(([ex, i], n) => html`<div class="crow">
+    ${circ.map(([ex, i], n) => { const T = ex.mode === 'time'; const nm = ex.name || 'this exercise'; return html`<div class="crow">
       <div class="ex-top">
         <span class="cno">${n + 1}</span>
-        <${ExercisePicker} value=${ex.name} book=${book} onAddExercise=${onAddExercise} onChange=${nm => upd(i, x => { x.name = nm; return x; })}/>
-        <button type="button" class="ib" aria-label=${'Remove ' + (ex.name || 'exercise') + ' from the circuit'} onClick=${() => setExs(list => list.filter((_, j) => j !== i))}><${Icon} n="x"/></button>
+        <${ExercisePicker} value=${ex.name} book=${book} onAddExercise=${onAddExercise} onChange=${v => upd(i, x => { x.name = v; return x; })}/>
+        <button type="button" class="ib" aria-label=${'Remove ' + nm + ' from the circuit'} onClick=${() => setExs(list => list.filter((_, j) => j !== i))}><${Icon} n="x"/></button>
       </div>
+      <div class="switches"><${UnitSwitch} value=${ex.unit || 'kg'} onChange=${u => setUnit(i, u)} label=${'Weight unit for ' + nm}/><${ModeSwitch} value=${ex.mode} onChange=${m => setMode(i, m)} label=${'Reps or time for ' + nm}/></div>
       <div class="cfields">
         <label class="mini-f"><span>Weight (${ex.unit || 'kg'})</span><input type="number" inputmode="decimal" min="0" step=${ex.unit === 'lb' ? 1 : 0.5} value=${ex.sets[0].kg} onInput=${val(i, 'kg')} placeholder="–"/></label>
-        <${UnitSwitch} value=${ex.unit || 'kg'} onChange=${u => setUnit(i, u)} label=${'Weight unit for ' + (ex.name || 'this exercise')}/>
         ${T ? html`<label class="mini-f"><span>Seconds</span><input type="number" inputmode="numeric" min="0" step="5" value=${ex.sets[0].secs} onInput=${val(i, 'secs')} placeholder="30"/></label>`
           : html`<label class="mini-f"><span>Reps</span><input type="number" inputmode="numeric" min="0" step="1" value=${ex.sets[0].reps} onInput=${val(i, 'reps')} placeholder="10"/></label>`}
       </div>
       <button type="button" class="linkbtn small" onClick=${() => outOfCircuit(i)}>Take out of the circuit</button>
-    </div>`)}
-    <div><button type="button" class="btn ghost small" onClick=${() => setExs(list => list.concat(newEx({ cycle: true, rounds, mode })))}><${Icon} n="plus"/>Add exercise to the circuit</button></div>
+    </div>`; })}
+    <div class="ex-tools"><button type="button" class="btn ghost small" onClick=${() => setExs(list => list.concat(newEx({ cycle: true, rounds })))}><${Icon} n="plus"/>Add exercise to the circuit</button>
+      <button type="button" class="btn ghost small" onClick=${openTimer}><${Icon} n="clock"/>Rest timer</button></div>
   </div>`;
 
   return html`<div class="stack">
@@ -2381,38 +2739,47 @@ function ExerciseEditor({ exs, setExs, history, date, book, onAddExercise, lastS
     </div>
     ${lastSession && blank ? html`<div><button type="button" class="btn ghost small" onClick=${() => setExs(lastSession.w.exercises.map(toEditEx))}>Start from your last ${book.name(sportKey(lastSession.w)).toLowerCase()} session (${fmtShort(lastSession.date)})</button></div>` : null}
     ${cOn ? circuitBox : null}
-    ${solo.map(([ex, i]) => {
+    ${solo.map(([ex, i], n) => {
       const prev = last(ex.name);
-      const R = !!ex.range;
+      const R = !!ex.range, T = ex.mode === 'time';
       const U = ex.unit || 'kg', big = U === 'lb' ? 5 : 2.5, st = U === 'lb' ? 1 : 0.5;
-      return html`<div class="ex">
+      const nextSolo = solo[n + 1], prevSolo = solo[n - 1];
+      const inSS = ex.ss || (prevSolo && prevSolo[0].ss);
+      const rk = T ? 'secs' : 'reps';
+      return html`<div class=${'ex' + (inSS ? ' ss' : '') + (ex.ss ? ' ss-first' : '') + (prevSolo && prevSolo[0].ss ? ' ss-second' : '')}>
+        ${prevSolo && prevSolo[0].ss ? html`<span class="ss-tag">Superset with ${prevSolo[0].name || 'the exercise above'}</span>` : null}
         <div class="ex-top">
-          <${ExercisePicker} value=${ex.name} book=${book} onAddExercise=${onAddExercise} onChange=${n => upd(i, x => { x.name = n; return x; })}/>
+          <${ExercisePicker} value=${ex.name} book=${book} onAddExercise=${onAddExercise} onChange=${v => upd(i, x => { x.name = v; return x; })}/>
           <button type="button" class="ib" aria-label=${'Remove ' + (ex.name || 'exercise')} onClick=${() => setExs(list => list.filter((_, j) => j !== i))}><${Icon} n="x"/></button>
         </div>
         ${prev ? html`<p class="hint">Last time (${fmtShort(prev.date)}): ${prev.sets.map(s => fmtSetLong(s, U)).join(', ')}
-          ${' '}<button type="button" class="linkbtn" onClick=${() => upd(i, x => { x.sets = toEditSets(prev.sets, U); x.range = x.range || prev.sets.some(s => has(s.kgTo)); return x; })}>Copy</button></p>` : null}
-        <div class="unit-row"><${UnitSwitch} value=${U} onChange=${u => setUnit(i, u)} label=${'Weight unit for ' + (ex.name || 'this exercise')}/>
+          ${' '}<button type="button" class="linkbtn" onClick=${() => upd(i, x => { x.sets = toEditSets(prev.sets, U); x.range = x.range || prev.sets.some(s => has(s.kgTo)); if (prev.sets.some(s => has(s.secs))) x.mode = 'time'; return x; })}>Copy</button></p>` : null}
+        <div class="switches"><${UnitSwitch} value=${U} onChange=${u => setUnit(i, u)} label=${'Weight unit for ' + (ex.name || 'this exercise')}/><${ModeSwitch} value=${ex.mode} onChange=${m => setMode(i, m)} label=${'Reps or time for ' + (ex.name || 'this exercise')}/>
           ${cOn ? html`<button type="button" class="linkbtn small" onClick=${() => toCircuit(i)}>Add to the circuit</button>` : null}</div>
         <div class=${'sets' + (R ? ' range' : '')}>
-          <span class="h">Set</span>${R ? html`<span class="h">From ${U}</span><span class="h">To ${U}</span>` : html`<span class="h">Weight (${U})</span>`}<span class="h">Reps</span><span></span>
+          <span class="h">Set</span>${R ? html`<span class="h">From ${U}</span><span class="h">To ${U}</span>` : html`<span class="h">Weight (${U})</span>`}<span class="h">${T ? 'Seconds' : 'Reps'}</span><span></span>
           ${ex.sets.map((s, k) => html`
-            <span class="no">${k + 1}</span>
+            <button type="button" class=${'no' + (s.warm ? ' warm' : '')} aria-pressed=${s.warm ? 'true' : 'false'} aria-label=${'Set ' + (k + 1) + (s.warm ? ', warm-up set' : '') + '. Tap to mark as warm-up'} title="Tap to mark as warm-up" onClick=${() => upd(i, x => { x.sets[k].warm = !x.sets[k].warm; return x; })}>${s.warm ? 'W' : k + 1 - ex.sets.slice(0, k).filter(z => z.warm).length}</button>
             <input aria-label=${'Set ' + (k + 1) + (R ? ' lowest weight in ' : ' weight in ') + U} type="number" inputmode="decimal" min="0" step=${st} value=${s.kg} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k].kg = v; return x; }); }}/>
             ${R ? html`<input aria-label=${'Set ' + (k + 1) + ' highest weight in ' + U} type="number" inputmode="decimal" min="0" step=${st} value=${s.kgTo} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k].kgTo = v; return x; }); }}/>` : null}
-            <input aria-label=${'Set ' + (k + 1) + ' reps'} type="number" inputmode="numeric" min="0" step="1" value=${s.reps} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k].reps = v; return x; }); }}/>
+            <input aria-label=${'Set ' + (k + 1) + (T ? ' seconds' : ' reps')} type="number" inputmode="numeric" min="0" step=${T ? 5 : 1} value=${s[rk]} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k][rk] = v; return x; }); }}/>
             <button type="button" class="ib" aria-label=${'Remove set ' + (k + 1)} onClick=${() => upd(i, x => { x.sets.splice(k, 1); return x; })}><${Icon} n="x"/></button>
           `)}
         </div>
+        <p class="caption">Tap a set number to mark it as a warm-up. Warm-ups do not count toward your bests.</p>
         <div class="ex-tools">
-          <button type="button" class="btn ghost small" onClick=${() => upd(i, x => { const l = x.sets[x.sets.length - 1]; x.sets.push(l ? Object.assign({}, l) : blankSet()); return x; })}><${Icon} n="plus"/>Add set</button>
+          <button type="button" class="btn ghost small" onClick=${() => upd(i, x => { const l = x.sets[x.sets.length - 1]; x.sets.push(l ? Object.assign({}, l, { warm: false }) : blankSet()); return x; })}><${Icon} n="plus"/>Add set</button>
+          <button type="button" class="btn ghost small" onClick=${openTimer}><${Icon} n="clock"/>Rest timer</button>
           <span class="nudge" role="group" aria-label="Change all sets">All sets:
             <button type="button" onClick=${() => nudge(i, -big, 0)}>−${big} ${U}</button><button type="button" onClick=${() => nudge(i, big, 0)}>+${big} ${U}</button>
-            <button type="button" onClick=${() => nudge(i, 0, -1)}>−1 rep</button><button type="button" onClick=${() => nudge(i, 0, 1)}>+1 rep</button></span>
+            ${T ? html`<button type="button" onClick=${() => nudge(i, 0, -5)}>−5 s</button><button type="button" onClick=${() => nudge(i, 0, 5)}>+5 s</button>`
+              : html`<button type="button" onClick=${() => nudge(i, 0, -1)}>−1 rep</button><button type="button" onClick=${() => nudge(i, 0, 1)}>+1 rep</button>`}</span>
         </div>
+        ${nextSolo && !(prevSolo && prevSolo[0].ss) ? html`<label class="switch small"><input type="checkbox" checked=${!!ex.ss} onChange=${e => { const on = e.target.checked; upd(i, x => { x.ss = on; return x; }); }}/>Superset with the next exercise</label>` : null}
       </div>`;
     })}
     <div><button type="button" class="btn ghost" onClick=${() => setExs(list => list.concat(newEx()))}><${Icon} n="plus"/>${cOn ? 'Add exercise outside the circuit' : 'Add exercise'}</button></div>
+    ${timer ? html`<${RestTimer} book=${book} onClose=${() => setTimer(false)}/>` : null}
   </div>`;
 }
 
@@ -2461,7 +2828,7 @@ function SportChips({ book, value, onChange, onAddSport }) {
       ${book.list.map(s => { const h = lp(s.k); return html`<button type="button" class="chip lp" aria-pressed=${value === s.k ? 'true' : 'false'}
         onPointerDown=${h.onPointerDown} onPointerMove=${h.onPointerMove} onPointerUp=${h.onPointerUp} onPointerLeave=${h.onPointerLeave} onPointerCancel=${h.onPointerCancel} onContextMenu=${h.onContextMenu}
         onClick=${() => { if (h.wasLong()) return; onChange(s.k); }}>${s.label}</button>`; })}
-      <button type="button" class="chip add" aria-expanded=${adding ? 'true' : 'false'} onClick=${() => setAdding(!adding)}><${Icon} n="plus"/>Add</button>
+      <button type="button" class="chip add" aria-expanded=${adding ? 'true' : 'false'} onClick=${() => setAdding(!adding)}><${Icon} n="plus"/>New workout</button>
     </div>
     ${askItem ? html`<${RemoveAsk} label=${askItem.label} note="Past workouts stay in your log."
       onYes=${async () => { setAsk(null); if (book.removeSport && await book.removeSport(askItem.k)) { if (value === askItem.k) { const n = book.list.find(s => s.k !== askItem.k); if (n) onChange(n.k); } } }} onNo=${() => setAsk(null)}/>` : null}
@@ -2559,7 +2926,13 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
     setBusy(true);
     const ok = await saveDay(d);
     setBusy(false);
-    if (ok) { toast(ex0 ? 'Workout updated' : 'Workout saved'); done(); }
+    const prs = (w.exercises || []).filter(ex => {
+      const prev = (history[ex.name.toLowerCase()] || []).filter(x => x.date < date);
+      if (!prev.length) return false;
+      const nb = exBest(ex), pb = prev.reduce((a, x) => { const b = exBest({ sets: x.sets }); return { kg: Math.max(a.kg, b.kg), rm: Math.max(a.rm, b.rm) }; }, { kg: 0, rm: 0 });
+      return (nb.kg && nb.kg > pb.kg + 0.01) || (nb.rm && nb.rm > pb.rm + 0.01);
+    }).map(e => e.name);
+    if (ok) { toast((ex0 ? 'Workout updated' : 'Workout saved') + (prs.length ? '. New best: ' + prs.join(', ') + '!' : '')); done(); }
   };
   const editorOpen = !!tplEdit;
   return html`<div class="stack">
@@ -2619,6 +2992,32 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
   </div>`;
 }
 
+/* personal bests: heaviest working set and best estimated 1-rep max, against every earlier session */
+function exBest(ex) {
+  let kg = 0, rm = 0, set = null;
+  for (const s of ex.sets || []) {
+    if (s.warm) continue;
+    const t = topKg(s) || 0, r = e1rm(topKg(s), +s.reps) || 0;
+    if (t > kg) { kg = t; set = s; }
+    if (r > rm) rm = r;
+  }
+  return { kg, rm, set };
+}
+function bestsIn(w, date, days) {
+  const out = [];
+  for (const ex of w.exercises || []) {
+    const name = (ex.name || '').trim().toLowerCase(); if (!name) continue;
+    const now = exBest(ex); if (!now.kg && !now.rm) continue;
+    let pk = 0, pr = 0, seen = false;
+    for (const d of Object.keys(days)) {
+      const ws = (days[d].workouts || []).filter(x => d < date || (d === date && x.id !== w.id && (x.time || '') < (w.time || '')));
+      for (const x of ws) for (const e of x.exercises || []) if ((e.name || '').trim().toLowerCase() === name) { const b = exBest(e); seen = true; pk = Math.max(pk, b.kg); pr = Math.max(pr, b.rm); }
+    }
+    if (seen && (now.kg > pk + 0.01 || now.rm > pr + 0.01)) out.push(ex.name + ' ' + fmtSetLong(now.set || ex.sets[0], ex.unit || 'kg'));
+  }
+  return out;
+}
+
 function compareWorkout(w, date, days, book) {
   const key = sportKey(w), prev = [];
   const dates = Object.keys(days).filter(d => d <= date).sort().reverse();
@@ -2660,18 +3059,24 @@ function DaySummary({ day, date, days, saveDay, toast, readOnly, onEditWorkout, 
   };
   const delBtn = (id, fn, msg) => readOnly ? null : html`<button class=${'btn small ' + (armed === id ? 'danger' : 'ghost')} onClick=${() => del(id, fn, msg)}>${armed === id ? 'Confirm' : 'Delete'}</button>`;
   const items = [];
-  if (female && day.flow) items.push(html`<div class="entry"><span class="ent-ic" style="color:var(--menstrual)"><${Icon} n="drop"/></span>
-    <div class="main"><span class="t">Period</span><span class="s">${cap(day.flow)}</span></div>
-    <div class="acts">${delBtn('flow', d => { d.flow = null; }, 'Period entry removed')}</div></div>`);
+  const pExtra = [day.pill === true ? 'pill taken' : day.pill === false ? 'pill not taken' : null, day.bbt != null ? day.bbt + ' °C' : null, day.ovTest ? 'ovulation test ' + (day.ovTest === 'pos' ? 'positive' : 'negative') : null, day.mucus ? 'mucus ' + (MUCUS.find(m => m.k === day.mucus) || { label: day.mucus }).label.toLowerCase() : null].filter(Boolean);
+  const pSy = (day.symptoms || []).filter(k => SY[k] && SY[k].period);
+  if (female && (day.flow || pExtra.length || day.pNote || pSy.length)) items.push(html`<div class="entry"><span class="ent-ic" style="color:var(--menstrual)"><${Icon} n="drop"/></span>
+    <div class="main"><span class="t">${day.flow ? 'Period' : 'Cycle'}</span><span class="s">${[day.flow ? cap(day.flow) : null].concat(pSy.map(k => SY[k].label), pExtra).filter(Boolean).join(' · ')}</span>
+      ${day.pNote ? html`<span class="s">“${day.pNote}”</span>` : null}</div>
+    <div class="acts">${readOnly ? null : html`<button class="btn small ghost" onClick=${() => onEdit('period')}>Edit</button>`}${delBtn('flow', d => { Object.assign(d, { flow: null, bbt: null, ovTest: null, mucus: null, pill: null, pNote: '' }); d.symptoms = (d.symptoms || []).filter(k => !(SY[k] && SY[k].period)); }, 'Cycle entries removed')}</div></div>`);
   if (hasCheckin(day)) items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="face"/></span>
     <div class="main"><span class="t">Check-in</span>
-      <span class="s">${[day.mood != null ? 'Mood ' + day.mood + ' (' + MOOD[day.mood - 1].toLowerCase() + ')' : null, day.energy != null ? 'Energy ' + day.energy + ' (' + ENERGY[day.energy - 1].toLowerCase() + ')' : null, day.sleep != null ? day.sleep + ' h sleep' : null].filter(Boolean).join(' · ')}</span>
-      ${(day.symptoms || []).length ? html`<span class="s">${day.symptoms.map(s => SY[s] ? SY[s].label : s).join(', ')}</span>` : null}
+      <span class="s">${[day.mood != null ? 'Mood ' + day.mood + ' (' + MOOD[day.mood - 1].toLowerCase() + ')' : null, day.energy != null ? 'Energy ' + day.energy + ' (' + ENERGY[day.energy - 1].toLowerCase() + ')' : null, day.stress != null ? 'Stress ' + day.stress + ' (' + STRESS[day.stress - 1].toLowerCase() + ')' : null].filter(Boolean).join(' · ')}</span>
+      ${day.sleep != null || day.sleepQ != null || day.bedtime ? html`<span class="s">${['Sleep', day.sleep != null ? day.sleep + ' h' : null, day.sleepQ != null ? SLEEPQ[day.sleepQ - 1].toLowerCase() : null, day.bedtime ? 'in bed ' + day.bedtime : null].filter(Boolean).join(' · ')}</span>` : null}
+      ${day.steps != null ? html`<span class="s">${fmtN(day.steps)} steps</span>` : null}
+      ${(day.symptoms || []).filter(k => !(SY[k] && SY[k].period)).length ? html`<span class="s">${day.symptoms.filter(k => !(SY[k] && SY[k].period)).map(s => SY[s] ? SY[s].label : s).join(', ')}</span>` : null}
+      ${day.pain ? html`<span class="s">Pain: ${(day.pain.parts || []).map(k => (BODY_PARTS.concat(book.bodyParts || []).find(p => p.k === k) || { label: k }).label).join(', ')}${day.pain.level ? ' (' + PAIN_LEVEL[day.pain.level - 1].toLowerCase() + ')' : ''}${day.pain.note ? ' · ' + day.pain.note : ''}</span>` : null}
       ${day.note ? html`<span class="s">“${day.note}”</span>` : null}</div>
-    <div class="acts">${readOnly ? null : html`<button class="btn small ghost" onClick=${() => onEdit('checkin')}>Edit</button>`}${delBtn('ci', d => { Object.assign(d, { mood: null, energy: null, sleep: null, symptoms: [], note: '' }); }, 'Check-in removed')}</div></div>`);
+    <div class="acts">${readOnly ? null : html`<button class="btn small ghost" onClick=${() => onEdit('checkin')}>Edit</button>`}${delBtn('ci', d => { Object.assign(d, { mood: null, energy: null, stress: null, sleep: null, sleepQ: null, bedtime: null, steps: null, pain: null, note: '' }); d.symptoms = (d.symptoms || []).filter(k => SY[k] && SY[k].period); }, 'Check-in removed')}</div></div>`);
   if (hasBody(day)) items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="scale"/></span>
     <div class="main"><span class="t">Body${day.body.weight != null ? ' · ' + day.body.weight + ' kg' : ''}</span>
-      <span class="s">${BODY_FIELDS.filter(f => day.body[f.k] != null).map(f => f.label + ' ' + day.body[f.k] + (f.unit === 'level' ? '' : ' ' + f.unit)).join(' · ')}</span></div>
+      <span class="s">${BODY_FIELDS.filter(f => day.body[f.k] != null).map(f => f.label + ' ' + day.body[f.k] + (f.unit === 'level' ? '' : ' ' + f.unit)).concat(day.body.rhr != null ? ['Resting HR ' + day.body.rhr + ' bpm'] : [], day.body.hrv != null ? ['HRV ' + day.body.hrv + ' ms'] : []).join(' · ')}</span></div>
     <div class="acts">${readOnly ? null : html`<button class="btn small ghost" onClick=${() => onEdit('body')}>Edit</button>`}${delBtn('body', d => { d.body = null; }, 'Body values removed')}</div></div>`);
   (day.workouts || []).forEach(w => {
     const k = en.wKcal(w, date);
@@ -2680,17 +3085,21 @@ function DaySummary({ day, date, days, saveDay, toast, readOnly, onEditWorkout, 
     <div class="main"><span class="t">${w.name ? w.name + ' · ' : ''}${book.name(sportKey(w))}${w.time ? ' · ' + w.time : ''}</span>
       <span class="s">${['Rated ' + w.rating + ' (' + RATING[w.rating - 1].toLowerCase() + ')', w.duration ? w.duration + ' min' : null, w.rpe ? 'effort ' + w.rpe : null, k != null ? '≈ ' + fmtN(k) + ' kcal' + (w.kcalManual ? ' (yours)' : '') : null].filter(Boolean).join(' · ')}</span>
       ${(w.exercises || []).some(e => e.cycle) ? html`<span class="s"><b>Circuit, ${plural(w.exercises.find(e => e.cycle).rounds || w.exercises.find(e => e.cycle).sets.length, 'round')}:</b> ${w.exercises.filter(e => e.cycle).map(e => e.name + (e.sets[0] ? ' ' + fmtSetLong(e.sets[0], e.unit || 'kg') : '')).join(' → ')}</span>` : null}
-      ${(w.exercises || []).filter(e => !e.cycle).map(e => html`<span class="s">${e.name}: ${e.sets.map(s => fmtSet(s, e.unit || 'kg')).join(', ')}${e.sets.some(s => has(s.kg)) ? ' ' + (e.unit || 'kg') : ''}</span>`)}
+      ${(w.exercises || []).filter(e => !e.cycle).map((e, i, arr) => html`<span class="s">${e.ss || (arr[i - 1] && arr[i - 1].ss) ? '⇄ ' : ''}${e.name}: ${e.sets.map(s => fmtSet(s, e.unit || 'kg')).join(', ')}${e.sets.some(s => has(s.kg)) ? ' ' + (e.unit || 'kg') : ''}${e.ss ? ' (superset with the next)' : ''}</span>`)}
+      ${bestsIn(w, date, days).map(b => html`<span class="pr"><${Icon} n="trophy"/>New best: ${b}</span>`)}
       ${w.note ? html`<span class="s">“${w.note}”</span>` : null}
       <div class="cmp">${cmp.map(l => html`<span>${l}</span>`)}</div></div>
     <div class="acts">${readOnly ? null : html`<button class="btn small ghost" onClick=${() => onEditWorkout(w.id)}>Edit</button>`}${delBtn('w' + w.id, d => { d.workouts = d.workouts.filter(x => x.id !== w.id); }, 'Workout deleted')}</div></div>`);
   });
   (day.meals || []).forEach(m => items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="bowl"/></span>
-    <div class="main"><span class="t">${ML[m.type] ? ML[m.type].label : 'Meal'}${m.time ? ' · ' + m.time : ''}</span><span class="s">${fmtN(m.kcal)} kcal${m.note ? ' · ' + m.note : ''}</span></div>
+    <div class="main"><span class="t">${ML[m.type] ? ML[m.type].label : 'Meal'}${m.time ? ' · ' + m.time : ''}</span><span class="s">${fmtN(m.kcal)} kcal${m.protein != null ? ' · ' + m.protein + ' g protein' : ''}${m.note ? ' · ' + m.note : ''}</span></div>
     <div class="acts">${delBtn('m' + m.id, d => { d.meals = d.meals.filter(x => x.id !== m.id); }, 'Meal deleted')}</div></div>`));
   (day.cravings || []).forEach(c => items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="cookie"/></span>
     <div class="main"><span class="t">${CR[c.type] ? CR[c.type].label : c.type} craving${c.time ? ' · ' + c.time : ''}</span><span class="s">${INTENSITY[(c.intensity || 1) - 1]}</span></div>
     <div class="acts">${delBtn('c' + c.id, d => { d.cravings = d.cravings.filter(x => x.id !== c.id); }, 'Craving deleted')}</div></div>`));
+  if (day.h2o != null || day.caffeine != null) items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="drop"/></span>
+    <div class="main"><span class="t">Drinks</span><span class="s">${[day.h2o != null ? day.h2o + ' l water' : null, day.caffeine != null ? plural(day.caffeine, 'caffeinated drink') + (day.lastCaffeine ? ', last at ' + day.lastCaffeine : '') : null].filter(Boolean).join(' · ')}</span></div>
+    <div class="acts">${delBtn('dr', d => { Object.assign(d, { h2o: null, caffeine: null, lastCaffeine: null }); }, 'Drinks removed')}</div></div>`);
   const e = en.day(date);
   return html`<section class="card" aria-labelledby="ds-title">
     <h2 id="ds-title">Logged on this day</h2>
@@ -2745,6 +3154,88 @@ function LogPage({ date, setDate, form, setForm, realDays, cx, np, saveDay, toas
 }
 
 /* ---------- Cycle ---------- */
+/* one-page report per completed cycle, can be saved or shared as a picture */
+function cycleReport(model, days, start, nextStart) {
+  const end = addDays(nextStart, -1), len = diffDays(nextStart, start);
+  const ph = {}, sym = {}, cr = {};
+  const all = { mood: [], energy: [], sleep: [], rhr: [], steps: [], stress: [] };
+  let periodDays = 0, workouts = 0;
+  for (let d = start; d <= end; d = addDays(d, 1)) {
+    const x = days[d]; if (!x) continue;
+    const inf = model.info(d), k = inf ? inf.phase : null;
+    const P = k ? (ph[k] = ph[k] || { ratings: [], n: 0, mood: [], energy: [], cravings: 0 }) : null;
+    if (isBleed(x.flow)) periodDays++;
+    (x.workouts || []).forEach(w => { workouts++; if (P) { P.n++; if (w.rating) P.ratings.push(w.rating); } });
+    if (x.mood != null) { all.mood.push(x.mood); if (P) P.mood.push(x.mood); }
+    if (x.energy != null) { all.energy.push(x.energy); if (P) P.energy.push(x.energy); }
+    if (x.sleep != null) all.sleep.push(x.sleep);
+    if (x.stress != null) all.stress.push(x.stress);
+    if (x.steps != null) all.steps.push(x.steps);
+    if (x.body && x.body.rhr != null) all.rhr.push(x.body.rhr);
+    (x.symptoms || []).forEach(s => { sym[s] = (sym[s] || 0) + 1; });
+    (x.cravings || []).forEach(c => { cr[c.type] = (cr[c.type] || 0) + 1; if (P) P.cravings++; });
+  }
+  const phases = model.phases.filter(p => ph[p.k]).map(p => ({ k: p.k, label: p.label + (p.sub ? ' (' + p.sub + ')' : ''), n: ph[p.k].n, rating: ph[p.k].ratings.length ? mean(ph[p.k].ratings) : null, mood: ph[p.k].mood.length ? mean(ph[p.k].mood) : null, energy: ph[p.k].energy.length ? mean(ph[p.k].energy) : null, cravings: ph[p.k].cravings }));
+  const rated = phases.filter(p => p.rating != null && p.n >= 2).sort((a, b) => b.rating - a.rating);
+  const top = (o, L) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => (L[k] ? L[k].label : k) + ' (' + n + ')');
+  const avg = (a, dec) => a.length ? fmtN(mean(a), dec) : null;
+  const lines = [
+    ['Cycle length', len + ' days, period ' + plural(periodDays, 'day')],
+    ['Workouts', String(workouts)],
+    ['Best phase for training', rated.length ? rated[0].label + ', rating ' + f1(rated[0].rating) : 'not enough rated sessions'],
+    ['Hardest phase', rated.length > 1 ? rated[rated.length - 1].label + ', rating ' + f1(rated[rated.length - 1].rating) : '–'],
+    ['Mood / energy', (avg(all.mood, 1) || '–') + ' / ' + (avg(all.energy, 1) || '–') + ' out of 5'],
+    ['Sleep', all.sleep.length ? avg(all.sleep, 1) + ' h a night' : '–'],
+    ['Stress', all.stress.length ? avg(all.stress, 1) + ' out of 5' : '–'],
+    ['Resting heart rate', all.rhr.length ? avg(all.rhr, 0) + ' bpm' : '–'],
+    ['Steps', all.steps.length ? avg(all.steps, 0) + ' a day' : '–'],
+    ['Top symptoms', top(sym, SY).join(', ') || 'none logged'],
+    ['Top cravings', top(cr, CR).join(', ') || 'none logged'],
+  ];
+  return { start, end, len, phases, lines };
+}
+async function reportPicture(r) {
+  const W = 1080, H = 1350, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#F4F6F5'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#13201C'; g.font = '700 64px system-ui, sans-serif'; g.fillText('Cycle report', 80, 150);
+  g.fillStyle = '#56655F'; g.font = '400 36px system-ui, sans-serif'; g.fillText(fmtDate(r.start) + ' ' + r.start.slice(0, 4) + ' – ' + fmtDate(r.end) + ' ' + r.end.slice(0, 4), 80, 210);
+  let y = 300;
+  for (const [k, v] of r.lines) {
+    g.fillStyle = '#56655F'; g.font = '600 28px system-ui, sans-serif'; g.fillText(k.toUpperCase(), 80, y);
+    g.fillStyle = '#13201C'; g.font = '500 38px system-ui, sans-serif';
+    const words = String(v).split(' '); let line = '', yy = y + 48;
+    for (const w of words) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > W - 160) { g.fillText(line, 80, yy); line = w; yy += 44; } else line = t; }
+    g.fillText(line, 80, yy); y = yy + 46;
+  }
+  g.fillStyle = '#56655F'; g.font = '500 28px system-ui, sans-serif'; g.fillText('PT · Private Tracker and Personal Trainer', 80, H - 70);
+  const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+  const name = 'PT cycle report ' + r.start + '.png';
+  const file = typeof File !== 'undefined' ? new File([blob], name, { type: 'image/png' }) : null;
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: 'Cycle report' }); return 'shared'; } catch (e) { if (e && e.name === 'AbortError') return 'cancelled'; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  return 'saved';
+}
+function CycleReport({ model, days }) {
+  const eps = model.eps;
+  const done = eps.map((e, i) => eps[i + 1] ? { start: e.start, next: eps[i + 1].start } : null).filter(Boolean).reverse();
+  const [pick, setPick] = useState(0);
+  const [msg, setMsg] = useState('');
+  if (!done.length) return html`<section class="card"><h2>Cycle report</h2><p class="muted">Your first report appears once a full cycle is logged, from one period start to the next.</p></section>`;
+  const c = done[Math.min(pick, done.length - 1)];
+  const r = cycleReport(model, days, c.start, c.next);
+  return html`<section class="card" aria-labelledby="cr-title">
+    <div class="card-head"><h2 id="cr-title">Cycle report</h2>
+      <select aria-label="Which cycle" value=${String(pick)} style="width:auto" onChange=${e => setPick(+e.target.value)}>${done.map((d, i) => html`<option value=${String(i)}>${fmtDate(d.start)} ${d.start.slice(0, 4)}</option>`)}</select></div>
+    <div class="stack" style="gap:6px">${r.lines.map(([k, v]) => html`<div class="kv"><span>${k}</span><b style="text-align:right">${v}</b></div>`)}</div>
+    ${r.phases.length ? html`<div class="tbl-wrap"><table><thead><tr><th>Phase</th><th>Workouts</th><th>Rating</th><th>Mood</th><th>Cravings</th></tr></thead>
+      <tbody>${r.phases.map(p => html`<tr><td>${p.label}</td><td>${p.n}</td><td>${p.rating != null ? f1(p.rating) : '–'}</td><td>${p.mood != null ? f1(p.mood) : '–'}</td><td>${p.cravings}</td></tr>`)}</tbody></table></div>` : null}
+    <div class="row"><button class="btn ghost small" onClick=${async () => { setMsg(''); const res = await reportPicture(r); setMsg(res === 'saved' ? 'Picture saved to your downloads.' : res === 'shared' ? 'Shared.' : ''); }}>Save as picture</button>${msg ? html`<span class="caption">${msg}</span>` : null}</div>
+  </section>`;
+}
+
 function CyclePage({ model, days, np, openLog }) {
   const [month, setMonth] = useState(model.today.slice(0, 7));
   const [y, m] = month.split('-').map(Number);
@@ -2801,6 +3292,7 @@ function CyclePage({ model, days, np, openLog }) {
       </div>
       <p class="caption">Tap a day to log or change it. Colors after your last logged period are estimates.</p>
     </section>
+    <${CycleReport} model=${model} days=${days}/>
     <section class="card">
       <h2>Cycle history</h2>
       ${hist.length ? html`<div class="tbl-wrap"><table>
@@ -3442,6 +3934,10 @@ function SettingsPage({ data, store, saveSettings, desk, prefs, setPrefs, toast,
         <div class="field"><label class="lbl" for="set-pl">Usual period length <span class="opt">days</span></label><input id="set-pl" type="number" min="2" max="10" value=${pl} onInput=${e => setPl(e.target.value)}/></div>
       </div>
       <div><button class="btn" disabled=${readOnly} onClick=${saveCycle}>Save</button></div>
+      <div class="field"><label class="lbl" for="set-contra">Contraception</label>
+        <select id="set-contra" disabled=${readOnly} value=${data.settings.contraception || 'none'} onChange=${e => { const v = e.target.value; saveSettings(Object.assign({}, data.settings, { contraception: v })).then(ok => ok && toast('Saved')); }}>
+          ${CONTRACEPTION.map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select></div>
+      <p class="muted small">Hormonal contraception evens out the natural hormone swings, so phase patterns are weaker. With the pill, the Period tab gets a "took the pill" tick.</p>
     </section>` : null}
 
     ${hasProfile ? html`<section class="card">
@@ -3491,6 +3987,8 @@ function SettingsPage({ data, store, saveSettings, desk, prefs, setPrefs, toast,
       ` : html`<p class="muted small">Pop-up notifications work when this page is installed as an app from the Claude desktop app (artifact menu, Install as app).</p>`}
     </section>
 
+    ${hasProfile ? html`<${ReminderSettings} data=${data} saveSettings=${saveSettings} readOnly=${readOnly} female=${female} toast=${toast}/>` : null}
+
     <section class="card">
       <h2>Backup</h2>
       <p class="muted small">${store && store.kind === 'db' ? 'Your entries are saved in your own private space of this page. People you share the link with see the app, never your entries. They sync wherever you open the page signed in.' : WEB ? 'Your entries are saved on this phone only, nowhere online. Save a backup now and then, for example to Files or iCloud Drive. With a backup you can also move your entries to another phone or to the Claude version of PT.' : 'Your entries are saved in this browser only. Make a backup from time to time.'}</p>
@@ -3520,6 +4018,64 @@ function SettingsPage({ data, store, saveSettings, desk, prefs, setPrefs, toast,
 
 const PT_URL = 'https://claude.ai/artifact/XikbpDhGpRx8kb6eiBmeSz';
 const PT_APP_URL = 'https://vicilina-lab.github.io/pt-web/';
+const REM_FORMS = [['checkin', 'Check-in'], ['workout', 'Workout'], ['diet', 'Diet'], ['body', 'Body'], ['period', 'Period']];
+const WD_ORDER = [1, 2, 3, 4, 5, 6, 0];
+function ReminderEditor({ initial, female, onSave, onCancel }) {
+  const r0 = initial || { text: '', form: 'checkin', days: [], times: ['20:30'] };
+  const [text, setText] = useState(r0.text);
+  const [form, setForm] = useState(r0.form || 'checkin');
+  const [days, setDays] = useState(r0.days || []);
+  const [times, setTimes] = useState((r0.times || []).length ? r0.times : ['20:30']);
+  const every = !days.length || days.length === 7;
+  const weekdays = days.length === 5 && [1, 2, 3, 4, 5].every(d => days.includes(d));
+  const save = () => {
+    const tt = Array.from(new Set(times.filter(Boolean))).sort();
+    if (!text.trim() || !tt.length) return;
+    onSave(Object.assign({}, initial || { id: uid(), on: true }, { text: text.trim(), form, days: every ? [] : days.slice().sort(), times: tt }));
+  };
+  return html`<div class="ex">
+    <div class="field"><label class="lbl" for="rm-text">What should it say?</label>
+      <input id="rm-text" value=${text} onInput=${e => setText(e.target.value)} placeholder="e.g. Time for your check-in: mood, energy, steps"/></div>
+    <div class="field"><label class="lbl" for="rm-form">"Log now" opens</label>
+      <select id="rm-form" value=${form} onChange=${e => setForm(e.target.value)}>${REM_FORMS.filter(([k]) => female || k !== 'period').map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select></div>
+    <div class="field"><span class="lbl">How often</span>
+      <div class="chips">
+        <button type="button" class="chip" aria-pressed=${every ? 'true' : 'false'} onClick=${() => setDays([])}>Every day</button>
+        <button type="button" class="chip" aria-pressed=${weekdays ? 'true' : 'false'} onClick=${() => setDays([1, 2, 3, 4, 5])}>Weekdays</button>
+        <button type="button" class="chip" aria-pressed=${days.length === 2 && days.includes(0) && days.includes(6) ? 'true' : 'false'} onClick=${() => setDays([0, 6])}>Weekends</button>
+      </div>
+      <div class="chips">${WD_ORDER.map(d => { const on = every || days.includes(d); return html`<button type="button" class="chip" aria-pressed=${on ? 'true' : 'false'} onClick=${() => { const base = every ? WD_ORDER.slice() : days; setDays(on ? base.filter(x => x !== d) : base.concat(d)); }}>${WD[d]}</button>`; })}</div></div>
+    <div class="field"><span class="lbl">Time of day <span class="opt">add more times for several reminders a day</span></span>
+      <div class="chips">${times.map((t, i) => html`<span class="ex-top" style="gap:4px"><input type="time" aria-label=${'Reminder time ' + (i + 1)} value=${t} style="width:auto" onInput=${e => { const v = e.target.value; setTimes(l => l.map((x, j) => j === i ? v : x)); }}/>
+        ${times.length > 1 ? html`<button type="button" class="ib" aria-label=${'Remove time ' + (i + 1)} onClick=${() => setTimes(l => l.filter((_, j) => j !== i))}><${Icon} n="x"/></button>` : null}</span>`)}
+        <button type="button" class="chip add" onClick=${() => setTimes(l => l.concat('12:00'))}><${Icon} n="plus"/>Add time</button></div></div>
+    <div class="row"><button type="button" class="btn small" disabled=${!text.trim()} onClick=${save}>Save reminder</button><button type="button" class="btn small ghost" onClick=${onCancel}>Cancel</button></div>
+  </div>`;
+}
+function ReminderSettings({ data, saveSettings, readOnly, female, toast }) {
+  const list = data.settings.reminders || [];
+  const [edit, setEdit] = useState(null);
+  const [armed, arm, disarm] = useArm();
+  const [perm, setPerm] = useState(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
+  const put = async next => { if (await saveSettings(Object.assign({}, data.settings, { reminders: next }))) { setEdit(null); return true; } return false; };
+  const often = r => !r.days || !r.days.length ? 'every day' : r.days.length === 5 && !r.days.includes(0) && !r.days.includes(6) ? 'weekdays' : WD_ORDER.filter(d => r.days.includes(d)).map(d => WD[d]).join(', ');
+  return html`<section class="card">
+    <div class="card-head"><h2>Reminders</h2>${edit ? null : html`<button class="btn ghost small" disabled=${readOnly} onClick=${() => setEdit('new')}><${Icon} n="plus"/>New reminder</button>`}</div>
+    <p class="muted small">Set your own reminders to log: how often, at what time of day and what they say.</p>
+    ${edit ? html`<${ReminderEditor} initial=${edit === 'new' ? null : edit} female=${female} onCancel=${() => setEdit(null)}
+      onSave=${r => put(list.some(x => x.id === r.id) ? list.map(x => x.id === r.id ? r : x) : list.concat(r)).then(ok => ok && toast('Reminder saved'))}/>` : null}
+    ${list.length ? html`<div class="stack" style="gap:8px">${list.map(r => html`<div class="entry">
+      <label class="switch small" style="align-self:center"><input type="checkbox" aria-label=${'Reminder on: ' + r.text} checked=${r.on !== false} disabled=${readOnly} onChange=${e => { const on = e.target.checked; put(list.map(x => x.id === r.id ? Object.assign({}, x, { on }) : x)); }}/></label>
+      <div class="main"><span class="t">${r.text}</span><span class="s">${often(r)} · ${(r.times || []).join(', ')}</span></div>
+      <div class="acts"><button class="btn small ghost" disabled=${readOnly} onClick=${() => setEdit(r)}>Edit</button>
+        <button class=${'btn small ' + (armed === r.id ? 'danger' : 'ghost')} disabled=${readOnly} onClick=${() => { if (armed !== r.id) return arm(r.id); disarm(); put(list.filter(x => x.id !== r.id)); }}>${armed === r.id ? 'Confirm' : 'Delete'}</button></div>
+    </div>`)}</div>` : edit ? null : html`<p class="caption">No reminders yet.</p>`}
+    ${WEB ? html`<p class="muted small">On iPhone, web apps cannot send notifications on their own while closed. Your reminders appear as a banner when PT is open or the next time you open it.${perm === 'default' ? ' ' : ''}</p>
+      ${perm === 'default' ? html`<div><button class="btn ghost small" onClick=${() => Notification.requestPermission().then(p => setPerm(p))}>Allow notifications on this device</button></div>` : null}`
+      : html`<p class="muted small">In the Claude version, reminders also pop up on your computer when desktop notifications are on (see Notifications).</p>`}
+  </section>`;
+}
+
 function OnPhone({ toast }) {
   const big = window.innerWidth >= 700;
   let svg = null;
@@ -3739,6 +4295,35 @@ function App() {
     return () => clearInterval(iv);
   }, [desk.notif, prefs.desk, prefs.morning, prefs.evening]);
 
+  // Own reminders (Settings): shown as a banner in PT, and as a pop-up where the device allows it.
+  const [remNow, setRemNow] = useState(null);
+  const remRef = useRef([]);
+  remRef.current = demo ? [] : (data.settings.reminders || []).filter(r => r.on !== false);
+  useEffect(() => {
+    const check = async () => {
+      const t = todayISO(), hm = nowHM(), wd = new Date().getDay();
+      const fired = lsGet('bodyweather-rem', {});
+      let due = null;
+      for (const r of remRef.current) {
+        if (r.days && r.days.length && !r.days.includes(wd)) continue;
+        for (const tm of r.times || []) {
+          const key = r.id + '@' + tm;
+          if (tm <= hm && fired[key] !== t) { fired[key] = t; due = r; }
+        }
+      }
+      if (!due) return;
+      lsSet('bodyweather-rem', fired);
+      setRemNow(due);
+      if (!WEB && desk.notif && prefs.desk) { try { await desk.api.notification.show({ body: due.text.slice(0, 300) }); } catch (e) { /* not allowed */ } }
+      else if (WEB && typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.visibilityState !== 'visible') { try { new Notification('PT', { body: due.text }); } catch (e) { /* not supported */ } }
+    };
+    check();
+    const iv = setInterval(check, 30000);
+    const vis = () => { if (document.visibilityState === 'visible') check(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', vis); };
+  }, [desk.notif, prefs.desk, data.loaded, demo, data.settings.reminders]);
+
   const failed = e => {
     const code = e && e.code;
     if (code === 'invalid_argument') { setReadOnly(true); toast('This view cannot save entries. Open the page signed in to your Claude account.', true); }
@@ -3783,7 +4368,36 @@ function App() {
     if (ok && t) toast('"' + t.name + '" removed from your workouts. Past sessions stay in your log.');
     return ok;
   };
+  book.timer = settingsEff.timer || { secs: 90, alert: "beep" };
+  book.goals = data.settings.goals || [];
+  book.saveGoals = async list => { const ok = await saveSettings(Object.assign({}, data.settings, { goals: list })); if (ok) toast("Goals updated"); return ok; };
+  book.setTimer = t => saveSettings(Object.assign({}, data.settings, { timer: t }));
   book.setUnit = u => { if (u === UNIT) return; UNIT = u; setUnitNow(u); saveSettings(Object.assign({}, data.settings, { weightUnit: u })); };
+  const ownSy = settingsEff.customSymptoms || [];
+  ownSy.forEach(s => { SY[s.k] = s; });
+  book.symptoms = SYMPTOMS.filter(s => !s.period).concat(ownSy.filter(s => !s.period));
+  book.periodSymptoms = SYMPTOMS.filter(s => s.period).concat(ownSy.filter(s => s.period));
+  book.addSymptom = async (raw, period) => {
+    const label = (raw || '').trim().replace(/\s+/g, ' ');
+    if (!label) return null;
+    const hit = SYMPTOMS.concat(ownSy).find(s => s.label.toLowerCase() === label.toLowerCase());
+    if (hit) return hit.k;
+    const k = 'c:' + slug(label);
+    const ok = await saveSettings(Object.assign({}, data.settings, { customSymptoms: (data.settings.customSymptoms || []).filter(x => x.k !== k).concat({ k, label, period: !!period }) }));
+    if (ok) toast(label + ' added to your symptoms');
+    return ok ? k : null;
+  };
+  book.bodyParts = settingsEff.customBodyParts || [];
+  book.addBodyPart = async raw => {
+    const label = (raw || '').trim().replace(/\s+/g, ' ');
+    if (!label) return null;
+    const hit = BODY_PARTS.concat(book.bodyParts).find(s => s.label.toLowerCase() === label.toLowerCase());
+    if (hit) return hit.k;
+    const k = 'c:' + slug(label);
+    const ok = await saveSettings(Object.assign({}, data.settings, { customBodyParts: (data.settings.customBodyParts || []).concat({ k, label }) }));
+    return ok ? k : null;
+  };
+  book.contraception = settingsEff.contraception || 'none';
   const ownCr = settingsEff.customCravings || [];
   ownCr.forEach(c => { CR[c.k] = c; });
   book.cravings = CRAVINGS.filter(c => c.k !== 'other').concat(ownCr);
@@ -3871,6 +4485,8 @@ function App() {
     ${showFab ? html`<button class="fab" aria-label="Log something" onClick=${() => setSheet(true)}><${Icon} n="plus"/></button>` : null}
     ${sheet ? html`<${QuickSheet} female=${female} templates=${templates} book=${book} today=${today} close=${() => setSheet(false)} openLog=${openLog} startWorkout=${startWorkout}/>` : null}
     ${toastMsg ? html`<div class="toast" role="status">${toastMsg}<button aria-label="Dismiss" onClick=${() => setToastMsg(null)}>✕</button></div>` : null}
+    ${remNow ? html`<div class="rem-banner" role="alert"><b>Reminder</b><span>${remNow.text}</span>
+      <div class="row"><button class="btn small" onClick=${() => { setRemNow(null); openLog(today, remNow.form || 'checkin'); }}>Log now</button><button class="btn small ghost" onClick=${() => setRemNow(null)}>Done</button></div></div>` : null}
   </div>`;
   if (!phoneView) return ui;
   return html`<div class="stage">

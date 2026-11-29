@@ -191,7 +191,7 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .stack{display:grid;gap:12px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
 .row > .field{flex:1;min-width:120px}
-.row.top{align-items:flex-start}
+.row.al-top{align-items:flex-start}
 .field{display:grid;gap:6px;min-width:0}
 .lbl{font-weight:600;font-size:14px}
 .opt{font-weight:500;color:var(--muted);font-size:13px}
@@ -293,11 +293,15 @@ a{color:inherit}
 .datebar input{flex:1;text-align:center;font-weight:600}
 .dayinfo{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--muted)}
 .ex{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px;background:var(--sunk)}
-.ex.cyc{border-left:6px solid var(--primary);padding-left:10px}
-.ex.cyc .sets{grid-template-columns:44px minmax(0,1fr) minmax(0,1fr) 34px}
-.ex.cyc .sets.range{grid-template-columns:44px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 34px}
-.cyc-bar{display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center;border:1px solid var(--line);border-left:6px solid var(--primary);border-radius:12px;padding:10px 12px;background:var(--surface)}
-.cyc-bar.off{border-left-color:var(--line)}
+.ex.cyc{border-left:6px solid var(--primary);padding-left:10px;gap:10px}
+.cyc-head{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.crow{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--line)}
+.cno{font-family:var(--f-num);font-size:17px;color:var(--muted);min-width:18px;text-align:center}
+.cfields{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:end}
+.mini-f{display:grid;gap:2px;font-size:12px;color:var(--muted);font-weight:600}
+.seg.mini.unit{width:112px}
+.cyc-switch{display:grid;gap:2px}
+.linkbtn.small{font-size:13px;justify-self:start}
 .stepper{display:inline-flex;align-items:center;gap:6px;font-weight:600}
 .stepper button{width:34px;height:34px;border:1px solid var(--line);background:var(--surface);border-radius:8px;font-size:18px;line-height:1;color:var(--ink)}
 .unit-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -554,10 +558,13 @@ const MEALS = [
 const ML = Object.fromEntries(MEALS.map(m => [m.k, m]));
 const PORTIONS = { meal: [['Small', 350], ['Medium', 600], ['Large', 900]], snack: [['Small', 100], ['Medium', 200], ['Large', 350]] };
 const SYMPTOMS = [
-  { k: 'cramps', label: 'Period cramps', female: true }, { k: 'headache', label: 'Headache' }, { k: 'bloating', label: 'Bloating' },
-  { k: 'breasts', label: 'Tender breasts', female: true }, { k: 'back', label: 'Back pain' }, { k: 'sore', label: 'Sore muscles' },
-  { k: 'skin', label: 'Skin breakout' }, { k: 'nausea', label: 'Nausea' }, { k: 'sleep', label: 'Restless sleep' },
+  { k: 'cramps', label: 'Period cramps', period: true }, { k: 'breasts', label: 'Tender breasts', period: true },
+  { k: 'headache', label: 'Headache' }, { k: 'migraine', label: 'Migraine' }, { k: 'bloating', label: 'Bloating' },
+  { k: 'back', label: 'Back pain' }, { k: 'sore', label: 'Sore muscles' }, { k: 'skin', label: 'Skin breakout' },
+  { k: 'nausea', label: 'Nausea' }, { k: 'sleep', label: 'Restless sleep' }, { k: 'insomnia', label: 'Insomnia' },
+  { k: 'irritable', label: 'Irritable' }, { k: 'annoyed', label: 'Annoyed' },
 ];
+const PERIOD_SYM = SYMPTOMS.filter(s => s.period).map(s => s.k);
 const SY = Object.fromEntries(SYMPTOMS.map(s => [s.k, s]));
 const FLOWS = [
   { k: null, label: 'None' }, { k: 'spotting', label: 'Spotting' }, { k: 'light', label: 'Light' },
@@ -905,27 +912,42 @@ const topKg = s => has(s.kgTo) ? +s.kgTo : has(s.kg) ? +s.kg : null;
 const avgKg = s => has(s.kgTo) && has(s.kg) ? (+s.kg + +s.kgTo) / 2 : topKg(s);
 let UNIT = 'kg';
 const LB = 0.45359237;
-const toU = kg => UNIT === 'lb' ? kg / LB : kg;
-const fromU = v => UNIT === 'lb' ? Math.round(v * LB * 1000) / 1000 : v;
-const uNum = kg => { const v = toU(+kg); return UNIT === 'lb' ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100; };
+const toU = (kg, u) => (u || UNIT) === 'lb' ? kg / LB : kg;
+const toKgFrom = (v, u) => u === 'lb' ? Math.round(v * LB * 1000) / 1000 : v;
+const uNum = (kg, u) => { const v = toU(+kg, u); return (u || UNIT) === 'lb' ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100; };
 const wU = (kg, round) => (round ? Math.round(toU(kg)) : uNum(kg)) + ' ' + UNIT;
-const kgTxt = s => has(s.kg) ? uNum(s.kg) + (has(s.kgTo) ? '–' + uNum(s.kgTo) : '') : null;
-const fmtSet = s => (kgTxt(s) || '–') + '×' + (has(s.reps) ? s.reps : '–');
-const fmtSetLong = s => (kgTxt(s) ? kgTxt(s) + ' ' + UNIT : 'bodyweight') + ' × ' + (has(s.reps) ? s.reps : '?');
-const toEditSets = sets => (sets || []).map(s => ({ kg: has(s.kg) ? uNum(s.kg) : '', kgTo: has(s.kgTo) ? uNum(s.kgTo) : '', reps: has(s.reps) ? s.reps : '' }));
-const toEditEx = e => ({ name: e.name || '', cycle: !!e.cycle, range: !!e.range || (e.sets || []).some(s => has(s.kgTo)), sets: (e.sets || []).length ? toEditSets(e.sets) : [{ kg: '', kgTo: '', reps: '' }] });
-const cleanEx = exs => exs.map(e => ({
-  name: (e.name || '').trim(), range: !!e.range, cycle: !!e.cycle,
-  sets: e.sets.map(s => {
+const kgTxt = (s, u) => has(s.kg) ? uNum(s.kg, u) + (has(s.kgTo) ? '–' + uNum(s.kgTo, u) : '') : null;
+const fmtSet = (s, u) => has(s.secs) ? (kgTxt(s, u) ? kgTxt(s, u) + ' · ' : '') + s.secs + ' s' : (kgTxt(s, u) || '–') + '×' + (has(s.reps) ? s.reps : '–');
+const fmtSetLong = (s, u) => (kgTxt(s, u) ? kgTxt(s, u) + ' ' + (u || UNIT) : 'bodyweight') + (has(s.secs) ? ' for ' + s.secs + ' s' : ' × ' + (has(s.reps) ? s.reps : '?'));
+const blankSet = () => ({ kg: '', kgTo: '', reps: '', secs: '' });
+const newEx = extra => Object.assign({ name: '', range: false, unit: UNIT, sets: [blankSet()] }, extra || {});
+const toEditSets = (sets, u) => (sets || []).map(s => ({ kg: has(s.kg) ? uNum(s.kg, u) : '', kgTo: has(s.kgTo) ? uNum(s.kgTo, u) : '', reps: has(s.reps) ? s.reps : '', secs: has(s.secs) ? s.secs : '' }));
+// Circuit exercises are edited as one row (weight and reps or seconds per round); cleanEx repeats it for every round.
+const toEditEx = e => {
+  const u = e.unit || UNIT, sets = toEditSets(e.sets, u);
+  if (e.cycle) return { name: e.name || '', unit: u, range: false, cycle: true, rounds: e.rounds || Math.max(1, sets.length), mode: e.mode || (sets[0] && has(sets[0].secs) ? 'time' : 'reps'), sets: [sets[0] || blankSet()] };
+  return { name: e.name || '', unit: u, range: (e.sets || []).some(s => has(s.kgTo)), sets: sets.length ? sets : [blankSet()] };
+};
+const cleanEx = exs => exs.map(e => {
+  const u = e.unit || 'kg';
+  const sets = e.sets.map(s => {
     let a = num(s.kg), b = e.range ? num(s.kgTo) : null;
-    if (a != null) a = fromU(a);
-    if (b != null) b = fromU(b);
+    if (a != null) a = toKgFrom(a, u);
+    if (b != null) b = toKgFrom(b, u);
     if (a == null && b != null) { a = b; b = null; }
     if (a != null && b != null && b < a) { const t = a; a = b; b = t; }
     if (b === a) b = null;
-    return { kg: a, kgTo: b, reps: num(s.reps) };
-  }).filter(s => s.kg != null || s.reps != null),
-})).filter(e => e.name);
+    const o = { kg: a, kgTo: b, reps: num(s.reps) };
+    if (e.cycle && e.mode === 'time') { o.reps = null; o.secs = num(s.secs); }
+    return o;
+  }).filter(s => s.kg != null || s.reps != null || s.secs != null);
+  const out = { name: (e.name || '').trim(), unit: u, range: !!e.range, sets };
+  if (e.cycle) {
+    const one = sets[0] || { kg: null, kgTo: null, reps: null };
+    Object.assign(out, { cycle: true, rounds: e.rounds || 1, mode: e.mode || 'reps', sets: Array.from({ length: e.rounds || 1 }, () => Object.assign({}, one)) });
+  }
+  return out;
+}).filter(e => e.name);
 
 function strengthData(W) {
   const byEx = {};
@@ -2102,13 +2124,13 @@ function CheckinForm({ day, saveDay, toast, readOnly, female }) {
   const [mood, setMood] = useState(day.mood);
   const [energy, setEnergy] = useState(day.energy);
   const [sleep, setSleep] = useState(day.sleep == null ? '' : String(day.sleep));
-  const [sym, setSym] = useState(day.symptoms || []);
+  const [sym, setSym] = useState((day.symptoms || []).filter(k => !PERIOD_SYM.includes(k)));
   const [note, setNote] = useState(day.note || '');
   const [busy, setBusy] = useState(false);
   const save = async () => {
     const d = clone(day);
     const sl = num(sleep);
-    Object.assign(d, { mood, energy, sleep: sl == null ? null : clamp(sl, 0, 16), symptoms: sym, note: note.trim() });
+    Object.assign(d, { mood, energy, sleep: sl == null ? null : clamp(sl, 0, 16), symptoms: (day.symptoms || []).filter(k => PERIOD_SYM.includes(k)).concat(sym), note: note.trim() });
     setBusy(true);
     if (await saveDay(d)) toast('Check-in saved');
     setBusy(false);
@@ -2121,7 +2143,7 @@ function CheckinForm({ day, saveDay, toast, readOnly, female }) {
         <input id="ci-sleep" type="number" inputmode="decimal" min="0" max="16" step="0.5" value=${sleep} onInput=${e => setSleep(e.target.value)} placeholder="7.5"/></div>
     </div>
     <div class="field"><span class="lbl">Symptoms <span class="opt">optional</span></span>
-      <${Chips} items=${SYMPTOMS.filter(s => female || !s.female)} value=${sym} onChange=${setSym} multi=${true}/></div>
+      <${Chips} items=${SYMPTOMS.filter(s => !s.period)} value=${sym} onChange=${setSym} multi=${true}/></div>
     <div class="field"><label class="lbl" for="ci-note">Note <span class="opt">optional</span></label>
       <textarea id="ci-note" value=${note} onInput=${e => setNote(e.target.value)} placeholder="Anything that stood out today"></textarea></div>
     <div><button class="btn" disabled=${busy || readOnly} onClick=${save}>Save check-in</button></div>
@@ -2172,11 +2194,17 @@ function PeriodForm({ day, saveDay, toast, readOnly, model, np }) {
       <div class="chips">${FLOWS.map(f => html`<button type="button" class="chip" disabled=${readOnly} aria-pressed=${(day.flow || null) === f.k ? 'true' : 'false'} onClick=${() => set(f.k)}>${f.label}</button>`)}</div>
     </div>
     <p class="hint">Log each day you bleed. The first light, medium or heavy day after a break starts a new cycle; spotting alone does not. Use the arrows above to move between days.</p>
-    ${np && !np.inPeriod && np.daysUntil >= -10 ? html`<p class="hint">Next period expected around <b>${fmtDate(np.date)}</b> (usual cycle: ${model.st.avgLen} days).</p>` : null}
+    <div class="field"><span class="lbl">Period symptoms <span class="opt">tap to save</span></span>
+      <div class="chips">${SYMPTOMS.filter(s => s.period).map(s => { const on = (day.symptoms || []).includes(s.k); return html`<button type="button" class="chip" disabled=${readOnly} aria-pressed=${on ? 'true' : 'false'} onClick=${async () => {
+        const d = clone(day); d.symptoms = on ? (d.symptoms || []).filter(k => k !== s.k) : (d.symptoms || []).concat(s.k);
+        if (await saveDay(d)) toast(on ? s.label + ' removed' : s.label + ' saved');
+      }}>${s.label}</button>`; })}</div>
+    </div>
+    ${np &&!np.inPeriod && np.daysUntil >= -10 ? html`<p class="hint">Next period expected around <b>${fmtDate(np.date)}</b> (usual cycle: ${model.st.avgLen} days).</p>` : null}
   </div>`;
 }
 
-function DietForm({ day, date, saveDay, toast, readOnly, en }) {
+function DietForm({ day, date, saveDay, toast, readOnly, en, book }) {
   const m0 = minutesOf(date === todayISO() ? nowHM() : '12:30');
   const [type, setType] = useState(m0 < 630 ? 'breakfast' : m0 < 900 ? 'lunch' : m0 < 1050 ? 'snack' : 'dinner');
   const [kcal, setKcal] = useState('');
@@ -2184,7 +2212,7 @@ function DietForm({ day, date, saveDay, toast, readOnly, en }) {
   const [time, setTime] = useState(date === todayISO() ? nowHM() : '12:30');
   const [cType, setCType] = useState(null);
   const [cInt, setCInt] = useState(2);
-  const [cTime, setCTime] = useState(date === todayISO() ? nowHM() : '16:00');
+  const [cNew, setCNew] = useState(null);
   const [err, setErr] = useState(''); const [cErr, setCErr] = useState('');
   const presets = PORTIONS[type === 'snack' || type === 'drink' ? 'snack' : 'meal'];
   const addMeal = async () => {
@@ -2199,7 +2227,7 @@ function DietForm({ day, date, saveDay, toast, readOnly, en }) {
     if (!cType) return setCErr('Pick what you craved.');
     setCErr('');
     const d = clone(day);
-    d.cravings = (d.cravings || []).concat({ id: uid(), type: cType, intensity: cInt || 1, time: cTime }).sort(byTime);
+    d.cravings = (d.cravings || []).concat({ id: uid(), type: cType, intensity: cInt || 1, time: null });
     if (await saveDay(d)) toast('Craving saved');
   };
   const e = en.day(date);
@@ -2222,9 +2250,18 @@ function DietForm({ day, date, saveDay, toast, readOnly, en }) {
     </div>
     <div class="sub">
       <h3>Craving</h3>
-      <div class="field"><span class="lbl">What did you crave?</span><${Chips} items=${CRAVINGS} value=${cType} onChange=${k => { setCType(k); setCErr(''); }}/></div>
+      <div class="field"><span class="lbl">What did you crave?</span>
+        <div class="chips">
+          ${(book && book.cravings ? book.cravings : CRAVINGS.filter(c => c.k !== 'other')).map(c => html`<button type="button" class="chip" aria-pressed=${cType === c.k ? 'true' : 'false'} onClick=${() => { setCType(c.k); setCErr(''); }}>${c.label}</button>`)}
+          ${book && book.addCraving ? html`<button type="button" class="chip add" aria-expanded=${cNew !== null ? 'true' : 'false'} onClick=${() => setCNew(cNew === null ? '' : null)}><${Icon} n="plus"/>Add</button>` : null}
+        </div>
+        ${cNew !== null ? html`<div class="ex-top" style="margin-top:8px">
+          <input aria-label="New craving" placeholder="e.g. Ice cream" value=${cNew} onInput=${e2 => setCNew(e2.target.value)} onKeyDown=${async e2 => { if (e2.key === 'Enter') { const k = await book.addCraving(cNew); if (k) { setCType(k); setCNew(null); } } }}/>
+          <button type="button" class="btn small" disabled=${!cNew.trim()} onClick=${async () => { const k = await book.addCraving(cNew); if (k) { setCType(k); setCNew(null); setCErr(''); } }}>Add</button>
+          <button type="button" class="btn small ghost" onClick=${() => setCNew(null)}>Cancel</button>
+        </div>` : null}
+      </div>
       <${Scale} id="sc-int" label="How strong" labels=${INTENSITY} value=${cInt} onChange=${setCInt}/>
-      <div class="row"><div class="field"><label class="lbl" for="cr-time">Time</label><input id="cr-time" type="time" value=${cTime} onInput=${e2 => setCTime(e2.target.value)}/></div></div>
       ${cErr ? html`<p class="err">${cErr}</p>` : null}
       <div><button class="btn ghost" disabled=${readOnly} onClick=${addCraving}>Add craving</button></div>
     </div>
@@ -2256,6 +2293,13 @@ function ExercisePicker({ value, onChange, book, onAddExercise }) {
   </select>`;
 }
 
+function UnitSwitch({ value, onChange, label }) {
+  return html`<div class="seg mini unit" role="group" aria-label=${label || 'Weight unit'} style="--n:2">
+    <button type="button" aria-pressed=${value === 'kg' ? 'true' : 'false'} onClick=${() => onChange('kg')}>kg</button>
+    <button type="button" aria-pressed=${value === 'lb' ? 'true' : 'false'} onClick=${() => onChange('lb')}>lbs</button>
+  </div>`;
+}
+
 function ExerciseEditor({ exs, setExs, history, date, book, onAddExercise, lastSession }) {
   const upd = (i, fn) => setExs(list => list.map((e, j) => j === i ? fn(clone(e)) : e));
   const last = name => {
@@ -2264,85 +2308,111 @@ function ExerciseEditor({ exs, setExs, history, date, book, onAddExercise, lastS
     for (let i = h.length - 1; i >= 0; i--) if (h[i].date < date) return h[i];
     return null;
   };
-  const U = UNIT, big = U === 'lb' ? 5 : 2.5;
   const step = (v, d) => has(v) ? Math.max(0, Math.round((+v + d) * 10) / 10) : v;
   const nudge = (i, dk, dr) => upd(i, x => {
     x.sets.forEach(s => { if (dk) { s.kg = step(s.kg, dk); s.kgTo = step(s.kgTo, dk); } if (dr) s.reps = has(s.reps) ? Math.max(0, +s.reps + dr) : s.reps; });
     return x;
   });
-  const blank = !exs.some(e => e.name);
-  // Cycles (circuit): the included exercises are done one after another, and the whole round repeats.
-  const cyc = exs.filter(e => e.cycle);
-  const cycOn = cyc.length > 0;
-  const rounds = cycOn ? Math.max(1, ...cyc.map(e => e.sets.length)) : 3;
-  const fit = (x, n) => {
-    while (x.sets.length < n) { const l = x.sets[x.sets.length - 1]; x.sets.push(l ? { kg: l.kg, kgTo: l.kgTo, reps: l.reps } : { kg: '', kgTo: '', reps: '' }); }
-    if (x.sets.length > n) x.sets = x.sets.slice(0, n);
-    return x;
-  };
-  const setRounds = n => { n = Math.max(1, Math.min(20, n)); setExs(list => list.map(e => e.cycle ? fit(clone(e), n) : e)); };
-  const cycleMode = on => setExs(list => list.map(e => { const x = clone(e); x.cycle = on; return on ? fit(x, rounds) : x; }));
-  const include = (i, on) => upd(i, x => { x.cycle = on; return on ? fit(x, rounds) : x; });
-  const switchUnit = u => {
-    if (u === U || !book.setUnit) return;
+  // kg or lbs per exercise; the last choice becomes the default for the next one.
+  const setUnit = (i, u) => upd(i, x => {
+    const from = x.unit || 'kg';
+    if (from === u) return x;
     const f = u === 'lb' ? 1 / LB : LB;
     const cv = v => has(v) ? Math.round(+v * f * 10) / 10 : v;
-    setExs(list => list.map(e => Object.assign({}, e, { sets: e.sets.map(s => ({ kg: cv(s.kg), kgTo: cv(s.kgTo), reps: s.reps })) })));
-    book.setUnit(u);
-  };
-  return html`<div class="stack">
-    <div class="unit-row">
-      <div class="seg mini" role="group" aria-label="Weight unit" style="--n:2;max-width:160px">
-        <button type="button" aria-pressed=${U === 'kg' ? 'true' : 'false'} onClick=${() => switchUnit('kg')}>kg</button>
-        <button type="button" aria-pressed=${U === 'lb' ? 'true' : 'false'} onClick=${() => switchUnit('lb')}>lbs</button>
+    x.sets = x.sets.map(s => Object.assign({}, s, { kg: cv(s.kg), kgTo: cv(s.kgTo) }));
+    x.unit = u;
+    return x;
+  }) || (book.setUnit && book.setUnit(u));
+  const blank = !exs.some(e => e.name);
+  // Circuit: every exercise in the box once, then the next round. Weight and reps (or seconds) are entered once.
+  const circ = exs.map((e, i) => [e, i]).filter(([e]) => e.cycle);
+  const solo = exs.map((e, i) => [e, i]).filter(([e]) => !e.cycle);
+  const cOn = circ.length > 0;
+  const rounds = cOn ? circ[0][0].rounds || 3 : 3;
+  const mode = cOn ? circ[0][0].mode || 'reps' : 'reps';
+  const allC = fn => setExs(list => list.map(e => e.cycle ? fn(clone(e)) : e));
+  const setRounds = n => allC(x => { x.rounds = Math.max(1, Math.min(20, n)); return x; });
+  const setMode = m => allC(x => { x.mode = m; return x; });
+  const circuitOn = on => setExs(list => {
+    if (on) {
+      const named = list.filter(e => e.name);
+      const base = named.length ? named : [newEx()];
+      return base.map(e => Object.assign(clone(e), { cycle: true, rounds: 3, mode: 'reps', range: false, sets: [Object.assign(blankSet(), e.sets[0] || {})] }));
+    }
+    return list.map(e => e.cycle ? Object.assign(clone(e), { cycle: false, sets: Array.from({ length: e.rounds || 1 }, () => Object.assign({}, e.sets[0])) }) : e);
+  });
+  const toCircuit = i => upd(i, x => Object.assign(x, { cycle: true, rounds, mode, range: false, sets: [Object.assign(blankSet(), x.sets[0] || {})] }));
+  const outOfCircuit = i => upd(i, x => Object.assign(x, { cycle: false, sets: Array.from({ length: x.rounds || 1 }, () => Object.assign({}, x.sets[0])) }));
+  const val = (i, k) => e => { const v = e.target.value; upd(i, x => { x.sets[0][k] = v; return x; }); };
+  const T = mode === 'time';
+
+  const circuitBox = html`<div class="ex cyc">
+    <div class="cyc-head">
+      <div class="seg mini" role="group" aria-label="Log reps or time" style="--n:2">
+        <button type="button" aria-pressed=${T ? 'false' : 'true'} onClick=${() => setMode('reps')}>Reps</button>
+        <button type="button" aria-pressed=${T ? 'true' : 'false'} onClick=${() => setMode('time')}>Time (seconds)</button>
       </div>
-      <span class="caption">PT remembers your choice.</span>
+      <span class="stepper" role="group" aria-label="Number of rounds">
+        <button type="button" aria-label="One round less" onClick=${() => setRounds(rounds - 1)}>−</button>
+        <span aria-live="polite">${plural(rounds, 'round')}</span>
+        <button type="button" aria-label="One round more" onClick=${() => setRounds(rounds + 1)}>+</button></span>
     </div>
-    <div class=${'cyc-bar' + (cycOn ? '' : ' off')}>
-      <label class="switch small"><input type="checkbox" checked=${cycOn} onChange=${e => cycleMode(e.target.checked)}/>Train in cycles <span class="opt">circuit: all marked exercises, then again</span></label>
-      ${cycOn ? html`<span class="stepper" role="group" aria-label="Number of cycles">
-        <button type="button" aria-label="One cycle less" onClick=${() => setRounds(rounds - 1)}>−</button>
-        <span aria-live="polite">${plural(rounds, 'cycle')}</span>
-        <button type="button" aria-label="One cycle more" onClick=${() => setRounds(rounds + 1)}>+</button></span>
-        <span class="caption">${cyc.filter(e => e.name).length ? cyc.filter(e => e.name).map(e => e.name).join(' → ') : 'Choose exercises below'}</span>` : null}
+    ${circ.map(([ex, i], n) => html`<div class="crow">
+      <div class="ex-top">
+        <span class="cno">${n + 1}</span>
+        <${ExercisePicker} value=${ex.name} book=${book} onAddExercise=${onAddExercise} onChange=${nm => upd(i, x => { x.name = nm; return x; })}/>
+        <button type="button" class="ib" aria-label=${'Remove ' + (ex.name || 'exercise') + ' from the circuit'} onClick=${() => setExs(list => list.filter((_, j) => j !== i))}><${Icon} n="x"/></button>
+      </div>
+      <div class="cfields">
+        <label class="mini-f"><span>Weight (${ex.unit || 'kg'})</span><input type="number" inputmode="decimal" min="0" step=${ex.unit === 'lb' ? 1 : 0.5} value=${ex.sets[0].kg} onInput=${val(i, 'kg')} placeholder="–"/></label>
+        <${UnitSwitch} value=${ex.unit || 'kg'} onChange=${u => setUnit(i, u)} label=${'Weight unit for ' + (ex.name || 'this exercise')}/>
+        ${T ? html`<label class="mini-f"><span>Seconds</span><input type="number" inputmode="numeric" min="0" step="5" value=${ex.sets[0].secs} onInput=${val(i, 'secs')} placeholder="30"/></label>`
+          : html`<label class="mini-f"><span>Reps</span><input type="number" inputmode="numeric" min="0" step="1" value=${ex.sets[0].reps} onInput=${val(i, 'reps')} placeholder="10"/></label>`}
+      </div>
+      <button type="button" class="linkbtn small" onClick=${() => outOfCircuit(i)}>Take out of the circuit</button>
+    </div>`)}
+    <div><button type="button" class="btn ghost small" onClick=${() => setExs(list => list.concat(newEx({ cycle: true, rounds, mode })))}><${Icon} n="plus"/>Add exercise to the circuit</button></div>
+  </div>`;
+
+  return html`<div class="stack">
+    <div class="cyc-switch">
+      <label class="switch small"><input type="checkbox" checked=${cOn} onChange=${e => circuitOn(e.target.checked)}/>Circuit</label>
+      <span class="caption">All exercises in the circuit one after another, then the next round. You enter weight and reps or time once.</span>
     </div>
     ${lastSession && blank ? html`<div><button type="button" class="btn ghost small" onClick=${() => setExs(lastSession.w.exercises.map(toEditEx))}>Start from your last ${book.name(sportKey(lastSession.w)).toLowerCase()} session (${fmtShort(lastSession.date)})</button></div>` : null}
-    ${exs.map((ex, i) => {
+    ${cOn ? circuitBox : null}
+    ${solo.map(([ex, i]) => {
       const prev = last(ex.name);
       const R = !!ex.range;
-      const C = !!ex.cycle;
-      const word = C ? 'Cycle' : 'Set';
-      return html`<div class=${'ex' + (C ? ' cyc' : '')}>
+      const U = ex.unit || 'kg', big = U === 'lb' ? 5 : 2.5, st = U === 'lb' ? 1 : 0.5;
+      return html`<div class="ex">
         <div class="ex-top">
           <${ExercisePicker} value=${ex.name} book=${book} onAddExercise=${onAddExercise} onChange=${n => upd(i, x => { x.name = n; return x; })}/>
           <button type="button" class="ib" aria-label=${'Remove ' + (ex.name || 'exercise')} onClick=${() => setExs(list => list.filter((_, j) => j !== i))}><${Icon} n="x"/></button>
         </div>
-        ${cycOn ? html`<label class="switch small"><input type="checkbox" checked=${C} onChange=${e => include(i, e.target.checked)}/>Part of the cycles</label>` : null}
-        ${prev ? html`<p class="hint">Last time (${fmtShort(prev.date)}): ${prev.sets.map(fmtSetLong).join(', ')}
-          ${' '}<button type="button" class="linkbtn" onClick=${() => upd(i, x => { x.sets = toEditSets(prev.sets); x.range = x.range || prev.sets.some(s => has(s.kgTo)); return C ? fit(x, rounds) : x; })}>Copy</button></p>` : null}
-        <div class="seg mini" role="group" aria-label="How to enter the weight" style="--n:2">
-          <button type="button" aria-pressed=${R ? 'false' : 'true'} onClick=${() => upd(i, x => { x.range = false; return x; })}>One weight</button>
-          <button type="button" aria-pressed=${R ? 'true' : 'false'} onClick=${() => upd(i, x => { x.range = true; return x; })}>Range</button>
-        </div>
+        ${prev ? html`<p class="hint">Last time (${fmtShort(prev.date)}): ${prev.sets.map(s => fmtSetLong(s, U)).join(', ')}
+          ${' '}<button type="button" class="linkbtn" onClick=${() => upd(i, x => { x.sets = toEditSets(prev.sets, U); x.range = x.range || prev.sets.some(s => has(s.kgTo)); return x; })}>Copy</button></p>` : null}
+        <div class="unit-row"><${UnitSwitch} value=${U} onChange=${u => setUnit(i, u)} label=${'Weight unit for ' + (ex.name || 'this exercise')}/>
+          ${cOn ? html`<button type="button" class="linkbtn small" onClick=${() => toCircuit(i)}>Add to the circuit</button>` : null}</div>
         <div class=${'sets' + (R ? ' range' : '')}>
-          <span class="h">${word}</span>${R ? html`<span class="h">From ${U}</span><span class="h">To ${U}</span>` : html`<span class="h">Weight (${U})</span>`}<span class="h">Reps</span><span></span>
+          <span class="h">Set</span>${R ? html`<span class="h">From ${U}</span><span class="h">To ${U}</span>` : html`<span class="h">Weight (${U})</span>`}<span class="h">Reps</span><span></span>
           ${ex.sets.map((s, k) => html`
             <span class="no">${k + 1}</span>
-            <input aria-label=${word + ' ' + (k + 1) + (R ? ' lowest weight in ' : ' weight in ') + U} type="number" inputmode="decimal" min="0" step=${U === 'lb' ? 1 : 0.5} value=${s.kg} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k].kg = v; return x; }); }}/>
-            ${R ? html`<input aria-label=${word + ' ' + (k + 1) + ' highest weight in ' + U} type="number" inputmode="decimal" min="0" step=${U === 'lb' ? 1 : 0.5} value=${s.kgTo} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k].kgTo = v; return x; }); }}/>` : null}
-            <input aria-label=${word + ' ' + (k + 1) + ' reps'} type="number" inputmode="numeric" min="0" step="1" value=${s.reps} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k].reps = v; return x; }); }}/>
-            <button type="button" class="ib" aria-label=${'Remove ' + word.toLowerCase() + ' ' + (k + 1)} onClick=${() => C ? setRounds(rounds - 1) : upd(i, x => { x.sets.splice(k, 1); return x; })}><${Icon} n="x"/></button>
+            <input aria-label=${'Set ' + (k + 1) + (R ? ' lowest weight in ' : ' weight in ') + U} type="number" inputmode="decimal" min="0" step=${st} value=${s.kg} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k].kg = v; return x; }); }}/>
+            ${R ? html`<input aria-label=${'Set ' + (k + 1) + ' highest weight in ' + U} type="number" inputmode="decimal" min="0" step=${st} value=${s.kgTo} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k].kgTo = v; return x; }); }}/>` : null}
+            <input aria-label=${'Set ' + (k + 1) + ' reps'} type="number" inputmode="numeric" min="0" step="1" value=${s.reps} onInput=${e => { const v = e.target.value; upd(i, x => { x.sets[k].reps = v; return x; }); }}/>
+            <button type="button" class="ib" aria-label=${'Remove set ' + (k + 1)} onClick=${() => upd(i, x => { x.sets.splice(k, 1); return x; })}><${Icon} n="x"/></button>
           `)}
         </div>
         <div class="ex-tools">
-          <button type="button" class="btn ghost small" onClick=${() => C ? setRounds(rounds + 1) : upd(i, x => fit(x, x.sets.length + 1))}><${Icon} n="plus"/>${C ? 'Add cycle' : 'Add set'}</button>
-          <span class="nudge" role="group" aria-label=${'Change all ' + (C ? 'cycles' : 'sets')}>All ${C ? 'cycles' : 'sets'}:
+          <button type="button" class="btn ghost small" onClick=${() => upd(i, x => { const l = x.sets[x.sets.length - 1]; x.sets.push(l ? Object.assign({}, l) : blankSet()); return x; })}><${Icon} n="plus"/>Add set</button>
+          <span class="nudge" role="group" aria-label="Change all sets">All sets:
             <button type="button" onClick=${() => nudge(i, -big, 0)}>−${big} ${U}</button><button type="button" onClick=${() => nudge(i, big, 0)}>+${big} ${U}</button>
             <button type="button" onClick=${() => nudge(i, 0, -1)}>−1 rep</button><button type="button" onClick=${() => nudge(i, 0, 1)}>+1 rep</button></span>
         </div>
       </div>`;
     })}
-    <div><button type="button" class="btn ghost" onClick=${() => setExs(list => list.concat(cycOn ? fit({ name: '', range: false, cycle: true, sets: [{ kg: '', kgTo: '', reps: '' }] }, rounds) : { name: '', range: false, sets: [{ kg: '', kgTo: '', reps: '' }] }))}><${Icon} n="plus"/>Add exercise</button></div>
+    <div><button type="button" class="btn ghost" onClick=${() => setExs(list => list.concat(newEx()))}><${Icon} n="plus"/>${cOn ? 'Add exercise outside the circuit' : 'Add exercise'}</button></div>
   </div>`;
 }
 
@@ -2356,10 +2426,10 @@ function AddSport({ onAddSport, onAdded, onCancel }) {
     if (k) { onAdded(k); setName(''); }
   };
   return html`<div class="ex">
-    <div class="field"><label class="lbl" for="as-new">New sport</label><input id="as-new" value=${name} onInput=${e => setName(e.target.value)} placeholder="e.g. Tennis" onKeyDown=${e => { if (e.key === 'Enter') add(); }}/></div>
+    <div class="field"><label class="lbl" for="as-new">New workout</label><input id="as-new" value=${name} onInput=${e => setName(e.target.value)} placeholder="e.g. Tennis" onKeyDown=${e => { if (e.key === 'Enter') add(); }}/></div>
     <div class="field"><span class="lbl">Usual intensity <span class="opt">for the calorie estimate</span></span>
       <div class="opts">${INTENSITY_LEVELS.map(l => html`<button type="button" class="opt-card" aria-pressed=${lvl === l.k ? 'true' : 'false'} onClick=${() => setLvl(l.k)}><b>${l.label}</b><span>${l.sub}</span></button>`)}</div></div>
-    <div class="row"><button type="button" class="btn small" disabled=${!name.trim()} onClick=${add}>Add to my sports</button><button type="button" class="btn small ghost" onClick=${onCancel}>Cancel</button></div>
+    <div class="row"><button type="button" class="btn small" disabled=${!name.trim()} onClick=${add}>Add to my workouts</button><button type="button" class="btn small ghost" onClick=${onCancel}>Cancel</button></div>
     <p class="hint">It stays in the list for next time. You can remove it in Settings.</p>
   </div>`;
 }
@@ -2404,7 +2474,7 @@ function TemplateEditor({ tpl, initial, book, history, date, onAddExercise, onAd
   const [name, setName] = useState(src.name || '');
   const [sport, setSport] = useState(src.sport || 'gym');
   const [dur, setDur] = useState(src.duration ? String(src.duration) : '');
-  const [exs, setExs] = useState(src.exercises && src.exercises.length ? src.exercises.map(toEditEx) : [{ name: '', range: false, sets: [{ kg: '', kgTo: '', reps: '' }] }]);
+  const [exs, setExs] = useState(src.exercises && src.exercises.length ? src.exercises.map(toEditEx) : [newEx()]);
   const [armed, arm, disarm] = useArm();
   const [err, setErr] = useState('');
   const save = () => {
@@ -2432,7 +2502,7 @@ function TemplateEditor({ tpl, initial, book, history, date, onAddExercise, onAd
 
 function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, history, book, en, onAddSport, onAddExercise, findLast, templates, onSaveTemplate, startTpl, onStarted }) {
   const ex0 = editId ? (day.workouts || []).find(w => w.id === editId) : null;
-  const blankEx = () => [{ name: '', range: false, sets: [{ kg: '', kgTo: '', reps: '' }] }];
+  const blankEx = () => [newEx()];
   const [sport, setSport] = useState(ex0 ? sportKey(ex0) : 'gym');
   const [tplId, setTplId] = useState(ex0 ? ex0.tpl || null : null);
   const [time, setTime] = useState(ex0 ? (ex0.time || '') : (date === todayISO() ? nowHM() : '18:00'));
@@ -2465,7 +2535,7 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
     if (t.duration) setDuration(String(t.duration));
     setExs(t.exercises.length ? t.exercises.map(e => {
       const p = lastOf(e.name);
-      return p ? { name: e.name, range: !!e.range || p.sets.some(s => has(s.kgTo)), sets: toEditSets(p.sets) } : toEditEx(e);
+      return toEditEx(p ? Object.assign({}, e, { sets: p.sets }) : e);
     }) : blankEx());
     setShowEx(t.exercises.length > 0 || t.sport === 'gym');
   };
@@ -2509,7 +2579,7 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
         book=${book} history=${history} date=${date} onAddExercise=${onAddExercise} onAddSport=${onAddSport}
         onSave=${async t => { if (await onSaveTemplate(t)) { setTplEdit(null); applyTemplate(t); } }} onCancel=${() => setTplEdit(null)}/>` : null}
     <${SportChips} book=${book} value=${sport} onChange=${pickSport} onAddSport=${onAddSport}/>
-    <div class="row top">
+    <div class="row al-top">
       <div class="field"><label class="lbl" for="wo-time">Start time</label>
         ${noTime ? html`<input id="wo-time" disabled value="Unknown"/>` : html`<input id="wo-time" type="time" value=${time} onInput=${e => setTime(e.target.value)}/>`}
         <label class="switch small"><input type="checkbox" checked=${noTime} onChange=${e => setNoTime(e.target.checked)}/>Time unknown</label></div>
@@ -2609,8 +2679,8 @@ function DaySummary({ day, date, days, saveDay, toast, readOnly, onEditWorkout, 
     items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="dumbbell"/></span>
     <div class="main"><span class="t">${w.name ? w.name + ' · ' : ''}${book.name(sportKey(w))}${w.time ? ' · ' + w.time : ''}</span>
       <span class="s">${['Rated ' + w.rating + ' (' + RATING[w.rating - 1].toLowerCase() + ')', w.duration ? w.duration + ' min' : null, w.rpe ? 'effort ' + w.rpe : null, k != null ? '≈ ' + fmtN(k) + ' kcal' + (w.kcalManual ? ' (yours)' : '') : null].filter(Boolean).join(' · ')}</span>
-      ${(w.exercises || []).some(e => e.cycle) ? html`<span class="s"><b>${plural(Math.max(...w.exercises.filter(e => e.cycle).map(e => e.sets.length)), 'cycle')}:</b> ${w.exercises.filter(e => e.cycle).map(e => e.name).join(' → ')}</span>` : null}
-      ${(w.exercises || []).map(e => html`<span class="s">${e.cycle ? '↻ ' : ''}${e.name}: ${e.sets.map(fmtSet).join(', ')}${UNIT === 'lb' && e.sets.some(s => has(s.kg)) ? ' lb' : ''}</span>`)}
+      ${(w.exercises || []).some(e => e.cycle) ? html`<span class="s"><b>Circuit, ${plural(w.exercises.find(e => e.cycle).rounds || w.exercises.find(e => e.cycle).sets.length, 'round')}:</b> ${w.exercises.filter(e => e.cycle).map(e => e.name + (e.sets[0] ? ' ' + fmtSetLong(e.sets[0], e.unit || 'kg') : '')).join(' → ')}</span>` : null}
+      ${(w.exercises || []).filter(e => !e.cycle).map(e => html`<span class="s">${e.name}: ${e.sets.map(s => fmtSet(s, e.unit || 'kg')).join(', ')}${e.sets.some(s => has(s.kg)) ? ' ' + (e.unit || 'kg') : ''}</span>`)}
       ${w.note ? html`<span class="s">“${w.note}”</span>` : null}
       <div class="cmp">${cmp.map(l => html`<span>${l}</span>`)}</div></div>
     <div class="acts">${readOnly ? null : html`<button class="btn small ghost" onClick=${() => onEditWorkout(w.id)}>Edit</button>`}${delBtn('w' + w.id, d => { d.workouts = d.workouts.filter(x => x.id !== w.id); }, 'Workout deleted')}</div></div>`);
@@ -3692,7 +3762,7 @@ function App() {
     if (existing) return existing.k;
     const k = 'c:' + slug(label);
     const ok = await saveSettings(Object.assign({}, data.settings, { customSports: (data.settings.customSports || []).filter(x => x.k !== k).concat({ k, label, met }) }));
-    if (ok) toast(label + ' added to your sports');
+    if (ok) toast(label + ' added to your workouts');
     return ok ? k : null;
   };
   const onAddExercise = async name => {
@@ -3713,7 +3783,20 @@ function App() {
     if (ok && t) toast('"' + t.name + '" removed from your workouts. Past sessions stay in your log.');
     return ok;
   };
-  book.setUnit = u => { UNIT = u; setUnitNow(u); saveSettings(Object.assign({}, data.settings, { weightUnit: u })); };
+  book.setUnit = u => { if (u === UNIT) return; UNIT = u; setUnitNow(u); saveSettings(Object.assign({}, data.settings, { weightUnit: u })); };
+  const ownCr = settingsEff.customCravings || [];
+  ownCr.forEach(c => { CR[c.k] = c; });
+  book.cravings = CRAVINGS.filter(c => c.k !== 'other').concat(ownCr);
+  book.addCraving = async raw => {
+    const label = (raw || '').trim().replace(/\s+/g, ' ');
+    if (!label) return null;
+    const hit = book.cravings.find(c => c.label.toLowerCase() === label.toLowerCase());
+    if (hit) return hit.k;
+    const k = 'c:' + slug(label);
+    const ok = await saveSettings(Object.assign({}, data.settings, { customCravings: (data.settings.customCravings || []).filter(x => x.k !== k).concat({ k, label }) }));
+    if (ok) toast(label + ' added to your cravings');
+    return ok ? k : null;
+  };
   book.removeTemplate = id => (data.settings.templates || []).some(x => x.id === id) ? onDeleteTemplate(id) : Promise.resolve(false);
   book.removeSport = async k => {
     const label = book.name(k);

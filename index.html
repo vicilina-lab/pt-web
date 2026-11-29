@@ -231,6 +231,7 @@ a{color:inherit}
 .seg{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));background:var(--sunk);border:1px solid var(--line);border-radius:12px;padding:4px;gap:3px}
 .seg button{border:0;background:none;padding:8px 2px;border-radius:9px;font-weight:600;color:var(--muted);font-size:13.5px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.deload{border-left:6px solid var(--primary)}
 .info{background:var(--sunk);border-radius:12px;padding:10px 12px;font-size:13.5px;color:var(--muted);display:grid;gap:6px}
 .info b{color:var(--ink)}
 
@@ -1439,18 +1440,30 @@ function buildSeries(metric, cx, range) {
 
 /* ---------- notifications ---------- */
 /* deload hint: two weeks of high effort while session ratings fall (or resting heart rate climbs) */
-function deloadCheck(days, today) {
-  const span = (a, b) => { const W = []; const R = []; for (let d = addDays(today, -a); d <= addDays(today, -b); d = addDays(d, 1)) { const x = days[d]; if (!x) continue; (x.workouts || []).forEach(w => W.push(w)); if (x.body && x.body.rhr != null) R.push(x.body.rhr); } return { W, R }; };
+// Last 14 days against the 4 weeks before: sessions, effort, ratings, resting heart rate, HRV.
+function loadStats(days, today) {
+  const span = (a, b) => { const W = [], R = [], V = []; for (let d = addDays(today, -a); d <= addDays(today, -b); d = addDays(d, 1)) { const x = days[d]; if (!x) continue; (x.workouts || []).forEach(w => W.push(w)); if (x.body && x.body.rhr != null) R.push(x.body.rhr); if (x.body && x.body.hrv != null) V.push(x.body.hrv); } return { W, R, V }; };
   const now = span(13, 0), before = span(41, 14);
-  const rpes = now.W.filter(w => w.rpe).map(w => w.rpe);
-  if (now.W.length < 4 || rpes.length < 3 || before.W.length < 4) return null;
-  const rpe = mean(rpes), rNow = mean(now.W.map(w => w.rating)), rBefore = mean(before.W.map(w => w.rating));
-  const hrUp = now.R.length >= 4 && before.R.length >= 6 ? mean(now.R) - mean(before.R) : 0;
+  const m = (L, f) => { const v = L.map(f).filter(x => x != null); return v.length ? mean(v) : null; };
+  return {
+    nNow: now.W.length, nBefore: before.W.length,
+    rpeNow: m(now.W, w => w.rpe), rpeBefore: m(before.W, w => w.rpe), rpeCount: now.W.filter(w => w.rpe).length,
+    rNow: m(now.W, w => w.rating), rBefore: m(before.W, w => w.rating),
+    minNow: sum(now.W.map(w => w.duration || 0)), minBefore: sum(before.W.map(w => w.duration || 0)) / 2,
+    hrNow: now.R.length >= 4 ? mean(now.R) : null, hrBefore: before.R.length >= 6 ? mean(before.R) : null,
+    hrvNow: now.V.length >= 4 ? mean(now.V) : null, hrvBefore: before.V.length >= 6 ? mean(before.V) : null,
+  };
+}
+function deloadCheck(days, today) {
+  const L = loadStats(days, today);
+  if (L.nNow < 4 || L.rpeCount < 3 || L.nBefore < 4) return null;
+  const rpe = L.rpeNow, rNow = L.rNow, rBefore = L.rBefore;
+  const hrUp = L.hrNow != null && L.hrBefore != null ? L.hrNow - L.hrBefore : 0;
   if (rpe < 7.5 || (rBefore - rNow < 0.5 && hrUp < 3)) return null;
   const why = [`effort averaged ${f1(rpe)} out of 10 over the last two weeks`];
   if (rBefore - rNow >= 0.5) why.push(`your session ratings dropped from ${f1(rBefore)} to ${f1(rNow)}`);
   if (hrUp >= 3) why.push(`your resting heart rate is ${Math.round(hrUp)} bpm above the weeks before`);
-  return { title: 'Time for an easier week?', text: cap(why.join(', and ')) + '. A deload week with about half the sets, or lighter weights at the same reps, usually brings performance back up.' };
+  return { title: 'Time for an easier week?', text: cap(why.length > 1 ? why.slice(0, -1).join(', ') + ' and ' + why[why.length - 1] : why[0]) + '. A deload week with about half the sets, or lighter weights at the same reps, usually brings performance back up.' };
 }
 function buildNotes(cx, fc, np, demo, notify) {
   const { days, model, F, today } = cx;
@@ -2221,6 +2234,7 @@ function Today({ cx, fc, np, look, go, openLog, home, saveHome, metrics, templat
 
   return html`
     ${editing ? html`<div class="edit-top"><p><b>Edit home screen.</b> ${window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 'Hold a widget for a moment, then drag it to a new place.' : 'Drag a widget to a new place.'} Resize or hide it with the buttons, then tap Done.</p><button class="btn small" disabled=${readOnly} onClick=${finish}>Done</button></div>` : null}
+    ${editing ? null : html`<${DeloadCard} days=${days} today=${today} go=${go}/>`}
     <div class=${'widgets' + (editing ? ' editing' : '')}>
       ${layout.map((w, i) => {
         const def = WG[w.id];
@@ -3588,6 +3602,44 @@ function AskPT({ cx, demo, initialQ, onAsked }) {
   </section>`;
 }
 
+function TrainingLoad({ days, today }) {
+  const L = loadStats(days, today);
+  const dl = deloadCheck(days, today);
+  const row = (label, now, before, fmt, good) => {
+    if (now == null && before == null) return null;
+    const d = now != null && before != null ? now - before : null;
+    const cls = d == null || Math.abs(d) < 0.05 ? '' : (d > 0) === (good > 0) ? 'up' : good === 0 ? '' : 'down';
+    return html`<tr><td>${label}</td><td>${now != null ? fmt(now) : '–'}</td><td>${before != null ? fmt(before) : '–'}</td><td class=${cls}>${d != null ? (d > 0 ? '+' : d < 0 ? '−' : '') + fmt(Math.abs(d)) : '–'}</td></tr>`;
+  };
+  const enough = L.nNow >= 4 && L.rpeCount >= 3 && L.nBefore >= 4;
+  return html`<section class="card" aria-labelledby="tl-title">
+    <h2 id="tl-title">Training load</h2>
+    ${dl ? html`<div class="info"><p><b>${dl.title}</b> ${dl.text}</p></div>`
+      : enough ? html`<p class="muted">No sign that you need an easier week: effort and session ratings are in balance.</p>`
+      : html`<p class="muted">PT checks for an easier week once you have rated at least 4 sessions in the last two weeks (3 of them with effort) and 4 in the weeks before.</p>`}
+    <div class="tbl-wrap"><table>
+      <thead><tr><th></th><th>Last 2 weeks</th><th>2 weeks before*</th><th>Change</th></tr></thead>
+      <tbody>
+        ${row('Workouts', L.nNow, L.nBefore / 2, x => fmtN(x, 1).replace(/\.0$/, ''), 0)}
+        ${row('Training time', L.minNow, L.minBefore, x => fmtMin(Math.round(x)), 0)}
+        ${row('Effort (RPE)', L.rpeNow, L.rpeBefore, f1, 0)}
+        ${row('Session rating', L.rNow, L.rBefore, f1, 1)}
+        ${row('Resting heart rate', L.hrNow, L.hrBefore, x => Math.round(x) + ' bpm', -1)}
+        ${row('HRV', L.hrvNow, L.hrvBefore, x => Math.round(x) + ' ms', 1)}
+      </tbody></table></div>
+    <p class="caption">*Average of the four weeks before, scaled to two weeks. PT suggests an easier week when effort averages 7.5 or more and your ratings drop by half a point, or your resting heart rate rises by 3 bpm or more.</p>
+  </section>`;
+}
+function DeloadCard({ days, today, go }) {
+  const dl = deloadCheck(days, today);
+  if (!dl) return null;
+  return html`<section class="card deload" aria-labelledby="dl-title">
+    <h2 id="dl-title">${dl.title}</h2>
+    <p>${dl.text}</p>
+    <div><button class="btn ghost small" onClick=${() => go('insights')}>See training load</button></div>
+  </section>`;
+}
+
 function InsightsPage({ cx, demo, initialQ, onAsked }) {
   const { A, F, model, female, book, T, S } = cx;
   const [byState, setBy] = useState(female ? 'phase' : 'wd');
@@ -3610,6 +3662,7 @@ function InsightsPage({ cx, demo, initialQ, onAsked }) {
       ${F.length ? html`<div class="findings">${F.map(f => html`<${Finding} f=${f}/>`)}</div>`
         : html`<p class="muted">No clear patterns yet. A finding appears when a group has at least 3 entries and differs from your average by 0.4 points or more, or when your training changes from one month to the next.</p>`}
     </section>
+    <${TrainingLoad} days=${cx.days} today=${cx.today}/>
     <section class="card" aria-labelledby="wt-title">
       <h2 id="wt-title">Workouts over time</h2>
       <${WorkoutTrendsView} T=${T} S=${S} book=${book}/>

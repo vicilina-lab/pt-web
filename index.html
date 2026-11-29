@@ -495,6 +495,25 @@ if (!window.htmPreact) {
 const { html, render, useState, useEffect, useMemo, useRef } = window.htmPreact;
 const WEB = !!window.PT_WEB;
 const STANDALONE = !!(window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
+const PT_VERSION = '20', PT_DATE = '29 Nov 2026';
+// Clears the saved app files (not your entries) and loads the newest PT.
+const hardRefresh = async () => {
+  try { if ('serviceWorker' in navigator) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); } } catch (e) { /* ignore */ }
+  try { if (window.caches) { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); } } catch (e) { /* ignore */ }
+  location.replace(location.pathname + '?u=' + Date.now() + location.hash);
+};
+// Safety net next to the offline storage: ask the server which version is current, without any cache.
+const versionCheck = () => {
+  if (!WEB || !navigator.onLine) return;
+  fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => {
+    if (!j || !j.v || j.v === PT_VERSION) return;
+    let tried = null; try { tried = sessionStorage.getItem('pt-upd'); } catch (e) { /* ignore */ }
+    if (tried === j.v) return;
+    try { sessionStorage.setItem('pt-upd', j.v); } catch (e) { /* ignore */ }
+    hardRefresh();
+  }).catch(() => {});
+};
+if (WEB) { window.addEventListener('load', versionCheck); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') versionCheck(); }); }
 if (WEB && 'serviceWorker' in navigator) {
   // Look for a new version on every start and whenever PT comes back to the front; reload once it is installed.
   const hadSW = !!navigator.serviceWorker.controller;
@@ -4072,6 +4091,12 @@ function SettingsPage({ data, store, saveSettings, desk, prefs, setPrefs, toast,
       ${progress ? html`<p class="notice">${progress}</p>` : null}
     </section>
 
+    <section class="card">
+      <h2>About this version</h2>
+      <p class="muted small">PT version ${PT_VERSION}, updated ${PT_DATE}${WEB ? (STANDALONE ? ', running as an app on this phone' : ', running in the browser') : ', Claude version'}.</p>
+      ${WEB ? html`<div><button class="btn ghost small" onClick=${hardRefresh}>Load the newest version</button></div>
+        <p class="muted small">Clears PT's saved app files and loads the newest version. Your entries stay.</p>` : null}
+    </section>
     <section class="card">
       <h2>Delete everything</h2>
       <p class="muted small">Removes all your entries, your profile and your settings. This cannot be undone, so save a backup first.</p>

@@ -213,6 +213,10 @@ a{color:inherit}
 .chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:7px 13px;font-size:14px;font-weight:500;display:inline-flex;align-items:center;gap:6px}
 .chip[aria-pressed="true"]{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
 .chip.add{border-style:dashed;font-weight:700}
+.chip.lp{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.remove-ask{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
+.switch.small{font-size:13px;font-weight:500;gap:6px}
+.switch.small input{width:16px;height:16px}
 .chip svg{width:15px;height:15px}
 .scale{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 .scale.ten{grid-template-columns:repeat(10,minmax(0,1fr));gap:4px}
@@ -588,8 +592,10 @@ function makeBook(settings, days) {
   Object.values(days).forEach(d => (d.workouts || []).forEach(w => {
     if (w.sport === 'other' && w.custom) { const k = sportKey(w); if (!custom.some(c => c.k === k)) custom.push({ k, label: w.custom, met: 5.5 }); }
   }));
-  const list = SPORTS.concat(custom);
-  const byK = Object.fromEntries(list.map(s => [s.k, s]));
+  const all = SPORTS.concat(custom);
+  const hiddenS = settings.hiddenSports || [];
+  const list = all.filter(s => !hiddenS.includes(s.k));
+  const byK = Object.fromEntries(all.map(s => [s.k, s]));
   const count = {};
   Object.values(days).forEach(d => (d.workouts || []).forEach(w => (w.exercises || []).forEach(e => {
     const n = (e.name || '').trim(); if (n) count[n] = (count[n] || 0) + 1;
@@ -2295,13 +2301,37 @@ function AddSport({ onAddSport, onAdded, onCancel }) {
   </div>`;
 }
 
+function useLongPress(onLong) {
+  const st = useRef({ t: null, fired: false, x: 0, y: 0 });
+  const clear = () => { clearTimeout(st.current.t); st.current.t = null; };
+  return key => ({
+    onPointerDown: e => { st.current.fired = false; st.current.x = e.clientX; st.current.y = e.clientY; clear(); st.current.t = setTimeout(() => { st.current.fired = true; onLong(key); }, 550); },
+    onPointerMove: e => { if (st.current.t && Math.hypot(e.clientX - st.current.x, e.clientY - st.current.y) > 10) clear(); },
+    onPointerUp: clear, onPointerLeave: clear, onPointerCancel: clear,
+    onContextMenu: e => { e.preventDefault(); clear(); st.current.fired = true; onLong(key); },
+    wasLong: () => { const f = st.current.fired; st.current.fired = false; return f; },
+  });
+}
+
+function RemoveAsk({ label, note, onYes, onNo }) {
+  return html`<div class="notice remove-ask"><span>Remove <b>${label}</b> from your list? ${note}</span>
+    <span class="row"><button type="button" class="btn small danger" onClick=${onYes}>Remove</button><button type="button" class="btn small ghost" onClick=${onNo}>Cancel</button></span></div>`;
+}
+
 function SportChips({ book, value, onChange, onAddSport }) {
   const [adding, setAdding] = useState(false);
-  return html`<div class="field"><span class="lbl">Sport</span>
+  const [ask, setAsk] = useState(null);
+  const lp = useLongPress(k => setAsk(k));
+  const askItem = ask ? book.list.find(s => s.k === ask) : null;
+  return html`<div class="field"><span class="lbl">Workout <span class="opt">hold one to remove it</span></span>
     <div class="chips">
-      ${book.list.map(s => html`<button type="button" class="chip" aria-pressed=${value === s.k ? 'true' : 'false'} onClick=${() => onChange(s.k)}>${s.label}</button>`)}
+      ${book.list.map(s => { const h = lp(s.k); return html`<button type="button" class="chip lp" aria-pressed=${value === s.k ? 'true' : 'false'}
+        onPointerDown=${h.onPointerDown} onPointerMove=${h.onPointerMove} onPointerUp=${h.onPointerUp} onPointerLeave=${h.onPointerLeave} onPointerCancel=${h.onPointerCancel} onContextMenu=${h.onContextMenu}
+        onClick=${() => { if (h.wasLong()) return; onChange(s.k); }}>${s.label}</button>`; })}
       <button type="button" class="chip add" aria-expanded=${adding ? 'true' : 'false'} onClick=${() => setAdding(!adding)}><${Icon} n="plus"/>Add</button>
     </div>
+    ${askItem ? html`<${RemoveAsk} label=${askItem.label} note="Past workouts stay in your log."
+      onYes=${async () => { setAsk(null); if (book.removeSport && await book.removeSport(askItem.k)) { if (value === askItem.k) { const n = book.list.find(s => s.k !== askItem.k); if (n) onChange(n.k); } } }} onNo=${() => setAsk(null)}/>` : null}
     ${adding ? html`<${AddSport} onAddSport=${onAddSport} onAdded=${k => { onChange(k); setAdding(false); }} onCancel=${() => setAdding(false)}/>` : null}
   </div>`;
 }
@@ -2342,7 +2372,10 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
   const blankEx = () => [{ name: '', range: false, sets: [{ kg: '', kgTo: '', reps: '' }] }];
   const [sport, setSport] = useState(ex0 ? sportKey(ex0) : 'gym');
   const [tplId, setTplId] = useState(ex0 ? ex0.tpl || null : null);
-  const [time, setTime] = useState(ex0 ? ex0.time : (date === todayISO() ? nowHM() : '18:00'));
+  const [time, setTime] = useState(ex0 ? (ex0.time || '') : (date === todayISO() ? nowHM() : '18:00'));
+  const [noTime, setNoTime] = useState(!!ex0 && !ex0.time);
+  const [askTpl, setAskTpl] = useState(null);
+  const lpT = useLongPress(id => setAskTpl(id));
   const [duration, setDuration] = useState(ex0 && ex0.duration != null ? String(ex0.duration) : '');
   const [rating, setRating] = useState(ex0 ? ex0.rating : null);
   const [rpe, setRpe] = useState(ex0 ? ex0.rpe : null);
@@ -2383,7 +2416,7 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
     if (!rating) { setErr('Rate how the session went (1–5) to save it.'); return; }
     const own = num(kcalOwn);
     const w = {
-      id: ex0 ? ex0.id : uid(), sport, time, duration: num(duration), rating, rpe,
+      id: ex0 ? ex0.id : uid(), sport, time: noTime || !time ? null : time, duration: num(duration), rating, rpe,
       kcal: own != null ? Math.round(own) : est, kcalManual: own != null, note: note.trim(),
       exercises: showEx ? cleanEx(exs) : [], tpl: tpl ? tpl.id : null, name: tpl ? tpl.name : (ex0 && ex0.name) || null,
     };
@@ -2399,9 +2432,13 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
     ${ex0 ? html`<p class="notice">Editing the ${(ex0.name || book.name(sportKey(ex0))).toLowerCase()} session from ${ex0.time || 'this day'}. <button class="linkbtn" onClick=${done}>Cancel</button></p>` : null}
     ${!ex0 ? html`<div class="field"><span class="lbl">Your workouts <span class="opt">one tap fills in sport, exercises and your last weights</span></span>
       <div class="chips">
-        ${templates.map(t => html`<button type="button" class="chip" aria-pressed=${tplId === t.id ? 'true' : 'false'} onClick=${() => applyTemplate(t)}>${t.name}</button>`)}
+        ${templates.map(t => { const h = lpT(t.id); return html`<button type="button" class="chip lp" aria-pressed=${tplId === t.id ? 'true' : 'false'}
+          onPointerDown=${h.onPointerDown} onPointerMove=${h.onPointerMove} onPointerUp=${h.onPointerUp} onPointerLeave=${h.onPointerLeave} onPointerCancel=${h.onPointerCancel} onContextMenu=${h.onContextMenu}
+          onClick=${() => { if (h.wasLong()) return; applyTemplate(t); }}>${t.name}</button>`; })}
         <button type="button" class="chip add" aria-expanded=${tplEdit === 'new' ? 'true' : 'false'} onClick=${() => setTplEdit(tplEdit === 'new' ? null : 'new')}><${Icon} n="plus"/>Set up a workout</button>
       </div>
+      ${askTpl && templates.find(t => t.id === askTpl) ? html`<${RemoveAsk} label=${templates.find(t => t.id === askTpl).name} note="Past sessions stay in your log."
+        onYes=${async () => { const id = askTpl; setAskTpl(null); if (book.removeTemplate && await book.removeTemplate(id) && tplId === id) setTplId(null); }} onNo=${() => setAskTpl(null)}/>` : null}
       ${tpl ? html`<p class="hint">Remove or add exercises for today and change reps and weights; "${tpl.name}" itself stays as saved.${!tpl.example ? html` <button type="button" class="linkbtn" onClick=${() => setTplEdit(tpl)}>Edit "${tpl.name}"</button>` : null}</p>` : null}
     </div>` : null}
     ${editorOpen ? html`<${TemplateEditor} tpl=${tplEdit === 'new' || tplEdit.__fromLog ? null : tplEdit} initial=${tplEdit && tplEdit.__fromLog ? tplEdit : null}
@@ -2409,7 +2446,9 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
         onSave=${async t => { if (await onSaveTemplate(t)) { setTplEdit(null); applyTemplate(t); } }} onCancel=${() => setTplEdit(null)}/>` : null}
     <${SportChips} book=${book} value=${sport} onChange=${pickSport} onAddSport=${onAddSport}/>
     <div class="row">
-      <div class="field"><label class="lbl" for="wo-time">Start time</label><input id="wo-time" type="time" value=${time} onInput=${e => setTime(e.target.value)}/></div>
+      <div class="field"><label class="lbl" for="wo-time">Start time</label>
+        ${noTime ? html`<input id="wo-time" disabled value="Unknown"/>` : html`<input id="wo-time" type="time" value=${time} onInput=${e => setTime(e.target.value)}/>`}
+        <label class="switch small"><input type="checkbox" checked=${noTime} onChange=${e => setNoTime(e.target.checked)}/>Time unknown</label></div>
       <div class="field"><label class="lbl" for="wo-dur">Duration <span class="opt">min</span></label><input id="wo-dur" type="number" inputmode="numeric" min="0" step="5" value=${duration} onInput=${e => setDuration(e.target.value)} placeholder="60"/></div>
     </div>
     <${Scale} id="sc-rating" label="How did it go?" labels=${RATING} value=${rating} onChange=${v => { setRating(v); setErr(''); }}/>
@@ -3277,6 +3316,7 @@ function SettingsPage({ data, store, saveSettings, desk, prefs, setPrefs, toast,
       <h2>Your sports and exercises</h2>
       <p class="muted small">Sports you add in the workout log and exercises you add to the list stay here for next time. Removing one keeps your past workouts.</p>
       ${(data.settings.customSports || []).length ? html`<div class="chips">${data.settings.customSports.map(x => html`<button type="button" class="chip" aria-label=${'Remove ' + x.label} onClick=${() => removeSport(x.k)}>${x.label}<${Icon} n="x"/></button>`)}</div>` : html`<p class="caption">No sports of your own yet.</p>`}
+      ${(data.settings.hiddenSports || []).length ? html`<p class="caption">Removed from the list (tap to bring back):</p><div class="chips">${data.settings.hiddenSports.map(k => { const s = SPORTS.find(x => x.k === k); return s ? html`<button type="button" class="chip" onClick=${() => saveSettings(Object.assign({}, data.settings, { hiddenSports: data.settings.hiddenSports.filter(x => x !== k) }))}><${Icon} n="plus"/>${s.label}</button>` : null; })}</div>` : null}
       ${(data.settings.customExercises || []).length ? html`<div class="chips">${data.settings.customExercises.map(x => html`<button type="button" class="chip" aria-label=${'Remove ' + x} onClick=${() => removeEx(x)}>${x}<${Icon} n="x"/></button>`)}</div>` : html`<p class="caption">No exercises of your own yet.</p>`}
     </section>` : null}
 
@@ -3336,26 +3376,29 @@ function SettingsPage({ data, store, saveSettings, desk, prefs, setPrefs, toast,
 }
 
 const PT_URL = 'https://claude.ai/artifact/XikbpDhGpRx8kb6eiBmeSz';
+const PT_APP_URL = 'https://vicilina-lab.github.io/pt-web/';
 function OnPhone({ toast }) {
   const big = window.innerWidth >= 700;
   let svg = null;
   if (big && typeof window.qrcode === 'function') {
-    try { const q = window.qrcode(0, 'M'); q.addData(PT_URL); q.make(); svg = q.createSvgTag({ cellSize: 4, margin: 3, scalable: true }); } catch (e) { svg = null; }
+    try { const q = window.qrcode(0, 'M'); q.addData(PT_APP_URL); q.make(); svg = q.createSvgTag({ cellSize: 4, margin: 3, scalable: true }); } catch (e) { svg = null; }
   }
   const copy = () => {
-    try { navigator.clipboard.writeText(PT_URL).then(() => toast('Link copied'), () => toast('Copy did not work. Select the link and copy it by hand.')); }
+    try { navigator.clipboard.writeText(PT_APP_URL).then(() => toast('Link copied'), () => toast('Copy did not work. Select the link and copy it by hand.')); }
     catch (e) { toast('Copy did not work. Select the link and copy it by hand.'); }
   };
   return html`<section class="card" aria-labelledby="ph-title">
-    <h2 id="ph-title">Open PT on your phone</h2>
+    <h2 id="ph-title">PT as an app on your iPhone</h2>
     <div class="onphone">
-      ${svg ? html`<div class="qr" role="img" aria-label="QR code that opens PT in the Claude app" dangerouslySetInnerHTML=${{ __html: svg }}></div>` : null}
+      ${svg ? html`<div class="qr" role="img" aria-label="QR code that opens the PT app" dangerouslySetInnerHTML=${{ __html: svg }}></div>` : null}
       <ol class="steps">
-        <li>${svg ? 'Open the iPhone camera, point it at the code and tap the yellow button.' : 'Open this link on your phone.'} PT opens inside the Claude app.</li>
-        <li>If the app asks, sign in with the same Claude account as here. Your entries then appear on the phone too.</li>
+        <li>${svg ? 'Open the iPhone camera, point it at the code and tap the yellow button.' : 'Open this address on your iPhone.'} PT opens in Safari, this one time only.</li>
+        <li>Tap Share (the square with the arrow), then <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+        <li>From now on, open PT from its icon. It runs as its own app and works offline.</li>
       </ol>
     </div>
-    <div class="row"><span class="link-txt">${PT_URL}</span><button class="btn ghost small" onClick=${copy}>Copy link</button></div>
+    <p class="caption">The phone app keeps its entries on the iPhone; this Claude version keeps its own. To move entries over, save a backup here and restore it in the app (Settings → Backup). Ask PT is only in this Claude version for now.</p>
+    <div class="row"><span class="link-txt">${PT_APP_URL}</span><button class="btn ghost small" onClick=${copy}>Copy link</button></div>
   </section>`;
 }
 
@@ -3593,6 +3636,17 @@ function App() {
     const t = (data.settings.templates || []).find(x => x.id === id);
     const ok = await saveSettings(Object.assign({}, data.settings, { templates: (data.settings.templates || []).filter(x => x.id !== id) }));
     if (ok && t) toast('"' + t.name + '" removed from your workouts. Past sessions stay in your log.');
+    return ok;
+  };
+  book.removeTemplate = id => (data.settings.templates || []).some(x => x.id === id) ? onDeleteTemplate(id) : Promise.resolve(false);
+  book.removeSport = async k => {
+    const label = book.name(k);
+    const s = data.settings;
+    const next = (s.customSports || []).some(x => x.k === k)
+      ? Object.assign({}, s, { customSports: s.customSports.filter(x => x.k !== k) })
+      : Object.assign({}, s, { hiddenSports: (s.hiddenSports || []).filter(x => x !== k).concat(k) });
+    const ok = await saveSettings(next);
+    if (ok) toast(label + ' removed from your list. Past workouts stay in your log.');
     return ok;
   };
   const onProfileSave = async (p, cycle) => {

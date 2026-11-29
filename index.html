@@ -601,13 +601,14 @@ function makeBook(settings, days) {
     const n = (e.name || '').trim(); if (n) count[n] = (count[n] || 0) + 1;
   })));
   (settings.customExercises || []).forEach(n => { if (!(n in count)) count[n] = 0; });
-  const own = Object.keys(count).sort((a, b) => count[b] - count[a] || a.localeCompare(b));
+  const own = Object.keys(count).sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
   const ownL = own.map(n => n.toLowerCase());
+  const allEx = own.concat(EXERCISES.filter(e => !ownL.includes(e.toLowerCase()))).sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
   return {
     list, custom,
     name: k => byK[k] ? byK[k].label : k && k.startsWith('c:') ? cap(k.slice(2).replace(/-/g, ' ')) : 'Workout',
     met: k => byK[k] ? byK[k].met : 5.5,
-    own, common: EXERCISES.filter(e => !ownL.includes(e.toLowerCase())),
+    own, allEx, common: EXERCISES.filter(e => !ownL.includes(e.toLowerCase())),
   };
 }
 
@@ -2225,8 +2226,8 @@ function ExercisePicker({ value, onChange, book, onAddExercise }) {
   return html`<select aria-label="Exercise" value=${value || ''} onChange=${e => { const v = e.target.value; if (v === '__new') { setAdding(true); return; } onChange(v); }}>
     <option value="">Choose an exercise</option>
     ${!inList ? html`<option value=${value}>${value}</option>` : null}
-    ${book.own.length ? html`<optgroup label="Your exercises">${book.own.map(n => html`<option value=${n}>${n}</option>`)}</optgroup>` : null}
-    <optgroup label=${book.own.length ? 'More exercises' : 'Exercises'}>${book.common.map(n => html`<option value=${n}>${n}</option>`)}</optgroup>
+    ${book.own.length ? html`<optgroup label="My exercises">${book.own.map(n => html`<option value=${n}>${n}</option>`)}</optgroup>` : null}
+    <optgroup label="All exercises (A–Z)">${book.allEx.map(n => html`<option value=${n}>${n}</option>`)}</optgroup>
     <option value="__new">+ Add a new exercise…</option>
   </select>`;
 }

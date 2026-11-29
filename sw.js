@@ -1,5 +1,5 @@
 // PT offline support: keeps the app and its script library on the phone so PT opens without a connection.
-const CACHE = 'pt-v2';
+const CACHE = 'pt-v3';
 const CORE = [
   './',
   './index.html',

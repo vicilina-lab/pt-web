@@ -541,7 +541,7 @@ if (!window.htmPreact) {
 const { html, render, useState, useEffect, useMemo, useRef } = window.htmPreact;
 const WEB = !!window.PT_WEB;
 const STANDALONE = !!(window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
-const PT_VERSION = '25', PT_DATE = '2 Dec 2026';
+const PT_VERSION = '26', PT_DATE = '2 Dec 2026';
 /* iPhone ignores user-scalable=no, so pinch zoom is stopped here as well */
 document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', e => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
@@ -607,6 +607,7 @@ const f1 = x => (Math.round(x * 10) / 10).toFixed(1);
 const sgn = x => (x > 0.049 ? '+' : x < -0.049 ? '−' : '±') + f1(Math.abs(x));
 const fmtN = (x, dec) => x == null || isNaN(x) ? '–' : Number(x).toLocaleString('en-GB', { minimumFractionDigits: dec || 0, maximumFractionDigits: dec || 0 });
 const fmtL = x => (Math.round((x || 0) * 100) / 100).toLocaleString('en-GB', { maximumFractionDigits: 2 }) + ' l';
+const fmtMl = l => Math.round((l || 0) * 1000) + ' ml';
 const fmtMin = m => { m = Math.round(m || 0); const h = Math.floor(m / 60); return h ? h + ' h ' + pad(m % 60) : m + ' min'; };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
@@ -2618,16 +2619,16 @@ function DietForm({ day, date, saveDay, toast, readOnly, en, book }) {
     if (await saveDay(d)) toast(msg);
   };
   const addWater = l => {
-    if (!(l > 0 && l <= 5)) return setWErr('Enter an amount in litres, for example 0.5.');
+    if (!(l > 0 && l <= 5)) return setWErr('Enter an amount in ml, for example 500.');
     setWErr('');
     const t = r2(clamp(water.l + l, 0, 15));
-    saveWater({ l: t, log: water.log.concat({ l: r2(l), t: date === todayISO() ? nowHM() : null }) }, '+' + fmtL(l) + ' water, ' + fmtL(t) + ' this day');
+    saveWater({ l: t, log: water.log.concat({ l: r2(l), t: date === todayISO() ? nowHM() : null }) }, '+' + fmtMl(l) + ' water, ' + fmtL(t) + ' this day');
     setWIn('');
   };
   const undoWater = () => {
     const last = water.log[water.log.length - 1]; if (!last) return;
     const t = r2(Math.max(0, water.l - last.l));
-    saveWater({ l: t, log: water.log.slice(0, -1) }, fmtL(last.l) + ' taken back, ' + fmtL(t) + ' this day');
+    saveWater({ l: t, log: water.log.slice(0, -1) }, fmtMl(last.l) + ' taken back, ' + fmtL(t) + ' this day');
   };
   const [caf, setCaf] = useState(day.caffeine == null ? '' : String(day.caffeine));
   const [cafT, setCafT] = useState(day.lastCaffeine || '');
@@ -2691,13 +2692,13 @@ function DietForm({ day, date, saveDay, toast, readOnly, en, book }) {
       <div class="water-add">
         <button type="button" class="btn" disabled=${readOnly} onClick=${() => addWater(0.3)}><${Icon} n="plus"/>1 cup <span class="opt">300 ml</span></button>
         <div class="water-l">
-          <input id="dt-h2o" aria-label="Water in litres" type="number" inputmode="decimal" min="0" max="5" step="0.1" value=${wIn} onInput=${e2 => setWIn(e2.target.value)} onKeyDown=${e2 => { if (e2.key === 'Enter') addWater(num(wIn)); }} placeholder="e.g. 0.5"/>
-          <span class="unit-l">l</span>
-          <button type="button" class="btn" disabled=${readOnly} onClick=${() => addWater(num(wIn))}>Add</button>
+          <input id="dt-h2o" aria-label="Water in ml" type="number" inputmode="numeric" pattern="[0-9]*" min="0" max="5000" step="50" value=${wIn} onInput=${e2 => setWIn(e2.target.value)} onKeyDown=${e2 => { if (e2.key === 'Enter') addWater(num(wIn) / 1000); }} placeholder="e.g. 500"/>
+          <span class="unit-l">ml</span>
+          <button type="button" class="btn" disabled=${readOnly} onClick=${() => addWater(num(wIn) / 1000)}>Add</button>
         </div>
       </div>
       ${wErr ? html`<p class="err">${wErr}</p>` : null}
-      ${water.log.length ? html`<div><button type="button" class="linkbtn small" disabled=${readOnly} onClick=${undoWater}>Take back the last ${fmtL(water.log[water.log.length - 1].l)}</button></div>` : null}
+      ${water.log.length ? html`<div><button type="button" class="linkbtn small" disabled=${readOnly} onClick=${undoWater}>Take back the last ${fmtMl(water.log[water.log.length - 1].l)}</button></div>` : null}
       <h3>Caffeine</h3>
       <div class="row">
         <div class="field"><label class="lbl" for="dt-caf">Coffee, tea, energy drinks <span class="opt">cups</span></label><input id="dt-caf" type="number" inputmode="numeric" min="0" max="20" step="1" value=${caf} onInput=${e2 => setCaf(e2.target.value)} placeholder="e.g. 2"/></div>
@@ -3336,7 +3337,7 @@ function DaySummary({ day, date, days, saveDay, toast, readOnly, onEditWorkout, 
     const cmp = compareWorkout(w, date, days, book);
     items.push(html`<div class=${"entry t-workout" + (editId === w.id ? " editing" : "")}><span class="ent-ic"><${Icon} n="dumbbell"/></span>
     <div class="main">${editId === w.id ? html`<span class="edit-tag">Editing now, see above</span>` : null}<span class="t">${w.name ? w.name + ' · ' : ''}${book.name(sportKey(w))}${w.time ? ' · ' + w.time : ''}</span>
-      <span class="s">${['Rated ' + w.rating + ' (' + RATING[w.rating - 1].toLowerCase() + ')', w.duration ? w.duration + ' min' : null, w.rpe ? 'effort ' + w.rpe : null, k != null ? '≈ ' + fmtN(k) + ' kcal' + (w.kcalManual ? ' (yours)' : '') : null].filter(Boolean).join(' · ')}</span>
+      <span class="s">${[w.rating && RATING[w.rating - 1] ? 'Rated ' + w.rating + ' (' + RATING[w.rating - 1].toLowerCase() + ')' : null, w.duration ? w.duration + ' min' : null, w.rpe ? 'effort ' + w.rpe : null, k != null ? '≈ ' + fmtN(k) + ' kcal' + (w.kcalManual ? ' (yours)' : '') : null].filter(Boolean).join(' · ')}</span>
       ${exerciseLines(w).map(l => html`<span class="s">${l.head ? html`<b>${l.head}</b> ` : null}${l.text}</span>`)}
       ${bestsIn(w, date, days).map(b => html`<span class="pr"><${Icon} n="trophy"/>New best: ${b}</span>`)}
       ${w.note ? html`<span class="s">“${w.note}”</span>` : null}

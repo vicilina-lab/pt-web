@@ -253,7 +253,7 @@ a{color:inherit}
 @media (max-width:370px){.seg.many button{font-size:11px;letter-spacing:-0.01em}.seg.many{padding:3px;gap:2px}}
 /* Each kind of log has its own colour from the logo; the entry switcher carries all of them in its border */
 .t-checkin{--tc:var(--follicular)} .t-body{--tc:var(--luteal)} .t-workout{--tc:var(--premenstrual)} .t-diet{--tc:var(--ovulatory)} .t-period{--tc:var(--menstrual)}
-.seg.tinted{border:2px solid transparent;background:linear-gradient(var(--sunk),var(--sunk)) padding-box,linear-gradient(90deg,var(--follicular),var(--luteal),var(--premenstrual),var(--menstrual)) border-box}
+.seg.tinted{border:2px solid transparent;background:linear-gradient(var(--sunk),var(--sunk)) padding-box,linear-gradient(90deg,var(--follicular),var(--premenstrual),var(--ovulatory),var(--luteal),var(--menstrual)) border-box}
 .seg.tinted button{color:var(--ink);box-shadow:inset 0 -3px 0 var(--tc)}
 .seg.tinted button[aria-pressed="true"]{background:var(--tc);color:#13201C;box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .seg.tinted button.t-checkin[aria-pressed="true"],.seg.tinted button.t-body[aria-pressed="true"],.seg.tinted button.t-workout[aria-pressed="true"],.seg.tinted button.t-period[aria-pressed="true"]{color:var(--on-phase)}
@@ -318,9 +318,13 @@ a{color:inherit}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted);align-items:center}
 .legend span{display:inline-flex;align-items:center;gap:5px}
 .sw{width:10px;height:10px;border-radius:3px;background:var(--ph,var(--faint));display:inline-block}
-.quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(52px,1fr));gap:6px}
+.quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(52px,1fr));gap:5px}
+.quick button{white-space:nowrap;letter-spacing:-0.01em}
 .quick button{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:12px 1px;display:grid;justify-items:center;gap:4px;font-weight:600;font-size:13px;min-width:0}
 .quick svg{width:22px;height:22px}
+.quick button[class*="t-"]{border:2px solid var(--tc);background:color-mix(in srgb,var(--tc) 12%,var(--surface))}
+.quick button[class*="t-"] svg{color:var(--tc)}
+@media (max-width:380px){.quick button{font-size:12px}}
 .logged{display:flex;flex-wrap:wrap;gap:6px}
 .fuel{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
 .big{font-family:var(--f-num);font-size:34px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}
@@ -537,7 +541,7 @@ if (!window.htmPreact) {
 const { html, render, useState, useEffect, useMemo, useRef } = window.htmPreact;
 const WEB = !!window.PT_WEB;
 const STANDALONE = !!(window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
-const PT_VERSION = '24', PT_DATE = '2 Dec 2026';
+const PT_VERSION = '25', PT_DATE = '2 Dec 2026';
 /* iPhone ignores user-scalable=no, so pinch zoom is stopped here as well */
 document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', e => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
@@ -1879,12 +1883,44 @@ function Meanings({ female, all }) {
   </div>`)}</div>`;
 }
 
-function Welcome({ onSave, onExample, busy }) {
+// Reads a backup (file or pasted text) into the store. Used in Settings and on the welcome screen,
+// because a new Home Screen icon on the iPhone starts with empty storage of its own.
+async function importBackup(store, text, onProgress) {
+  let obj;
+  try { obj = JSON.parse(text); } catch (e) { return { ok: false, msg: 'That is not a valid backup: the text could not be read as JSON.' }; }
+  const list = Array.isArray(obj) ? obj : (obj && Array.isArray(obj.days) ? obj.days : null);
+  if (!list) return { ok: false, msg: 'No days found in that backup.' };
+  const valid = list.filter(d => d && typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date));
+  for (let i = 0; i < valid.length; i++) {
+    await store.saveDay(Object.assign(emptyDay(valid[i].date), clone(valid[i]), { updatedAt: Date.now() }));
+    if (onProgress) onProgress('Imported ' + (i + 1) + ' of ' + valid.length + ' days');
+  }
+  if (obj && obj.settings && typeof obj.settings === 'object') await store.saveSettings(clone(obj.settings));
+  return { ok: true, msg: 'Imported ' + plural(valid.length, 'day') };
+}
+function WelcomeRestore({ onRestore, busy }) {
+  const [msg, setMsg] = useState('');
+  const onFile = e => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    setMsg('Reading the backup…');
+    const r = new FileReader(); r.onload = async () => setMsg(await onRestore(String(r.result), setMsg)); r.readAsText(f);
+    e.target.value = '';
+  };
+  return html`<div class="sub">
+    <h2>Already using PT?</h2>
+    <p class="muted small">Each PT icon on the Home Screen keeps its own entries, and a new icon starts empty. To bring your entries over, open PT from the old icon, go to Settings → Backup and tap “Save backup file”. Then restore that file here.</p>
+    <div><label class="btn" for="wl-file" style="cursor:pointer">Restore from a backup file</label>
+      <input id="wl-file" type="file" accept=".json,application/json,text/plain" style="position:absolute;width:1px;height:1px;opacity:0" onChange=${onFile} disabled=${busy}/></div>
+    ${msg ? html`<p class="caption" aria-live="polite">${msg}</p>` : null}
+  </div>`;
+}
+function Welcome({ onSave, onExample, busy, onRestore }) {
   return html`<section class="card welcome">
     <span class="kicker">Welcome to PT</span>
     <h1>Private Tracker and Personal Trainer</h1>
     <p class="muted">PT links your training with your cycle, sleep, food and mood, learns your patterns and tells you each day what to expect. And PT is more than that:</p>
     <${Meanings} all=${true}/>
+    ${onRestore ? html`<${WelcomeRestore} onRestore=${onRestore} busy=${busy}/>` : null}
     <div class="sub">
       <h2>Let’s get the basics</h2>
       <p class="muted small">Height, weight, age and everyday activity set up the calorie estimates.</p>
@@ -2158,7 +2194,7 @@ function Today({ cx, fc, np, look, go, openLog, home, saveHome, metrics, templat
     quick: () => html`<section class="card" aria-labelledby="q-title">
       <div class="card-head"><h2 id="q-title">Log today</h2>
         ${bits.length ? null : html`<span class="caption">Nothing logged yet today</span>`}</div>
-      <div class="quick">${quick.map(([k, ic, l]) => html`<button onClick=${() => openLog(today, k)}><${Icon} n=${ic}/>${l}</button>`)}</div>
+      <div class="quick">${quick.map(([k, ic, l]) => html`<button class=${'t-' + k} onClick=${() => openLog(today, k)}><${Icon} n=${ic}/>${l}</button>`)}</div>
       ${bits.length ? html`<div class="logged">${bits.map(b => html`<span class="pill plain">${b}</span>`)}</div>` : null}
     </section>`,
 
@@ -3348,7 +3384,7 @@ function LogPage({ date, setDate, form, setForm, realDays, cx, np, saveDay, toas
     return null;
   };
   const props = { day, date, saveDay, toast, readOnly, model, np, female, en: enLog, book };
-  const forms = [['checkin', 'Check-in'], ['body', 'Body'], ['workout', 'Workout'], ['diet', 'Diet']].concat(female ? [['period', 'Period']] : []);
+  const forms = [['checkin', 'Check-in'], ['workout', 'Workout'], ['diet', 'Diet'], ['body', 'Body']].concat(female ? [['period', 'Period']] : []);
   const f = forms.some(x => x[0] === form) ? form : 'checkin';
   return html`
     <section class="card">
@@ -4132,18 +4168,9 @@ function SettingsPage({ data, store, saveSettings, desk, prefs, setPrefs, toast,
     }
   };
   const runImport = async text => {
-    let obj;
-    try { obj = JSON.parse(text); } catch (e) { toast('That is not a valid backup: the text could not be read as JSON.'); return; }
-    const list = Array.isArray(obj) ? obj : (obj && Array.isArray(obj.days) ? obj.days : null);
-    if (!list) { toast('No days found in that backup.'); return; }
-    const valid = list.filter(d => d && typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date));
-    for (let i = 0; i < valid.length; i++) {
-      await store.saveDay(Object.assign(emptyDay(valid[i].date), clone(valid[i]), { updatedAt: Date.now() }));
-      setProgress('Imported ' + (i + 1) + ' of ' + valid.length + ' days');
-    }
-    if (obj && obj.settings && typeof obj.settings === 'object') await store.saveSettings(clone(obj.settings));
-    setProgress(''); setImportText('');
-    toast('Imported ' + plural(valid.length, 'day'));
+    const r = await importBackup(store, text, setProgress);
+    setProgress(''); if (r.ok) setImportText('');
+    toast(r.msg);
   };
   const onFile = e => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
@@ -4724,7 +4751,8 @@ function App() {
   const t = tab === 'cycle' && !female ? 'today' : tab;
   let view;
   if (!data.loaded) view = html`<p class="boot">Loading your log…</p>`;
-  else if (showWelcome) view = html`<${Welcome} onSave=${onProfileSave} onExample=${() => { setExampleMode(true); go('today'); }} busy=${busy || readOnly}/>`;
+  else if (showWelcome) view = html`<${Welcome} onSave=${onProfileSave} onExample=${() => { setExampleMode(true); go('today'); }} busy=${busy || readOnly}
+    onRestore=${readOnly || !store ? null : async (text, prog) => { const r = await importBackup(store, text, prog); if (r.ok) { toast(r.msg + '. Welcome back.'); go('today'); } return r.msg; }}/>`;
   else if (t === 'log') view = html`<${LogPage} date=${logDate} setDate=${setLogDate} form=${logForm} setForm=${setLogForm} realDays=${data.days} cx=${cx} np=${np}
       saveDay=${saveDay} toast=${toast} readOnly=${readOnly} history=${history} onAddSport=${onAddSport} onAddExercise=${onAddExercise} enLog=${enLog}
       needProfile=${!realProfile} openProfile=${() => setExampleMode(false)} templates=${templates} onSaveTemplate=${onSaveTemplate}

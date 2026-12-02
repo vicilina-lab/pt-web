@@ -251,6 +251,27 @@ a{color:inherit}
 .seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.14)}
 .seg.many button{font-size:12.5px;padding-inline:0}
 @media (max-width:370px){.seg.many button{font-size:11px;letter-spacing:-0.01em}.seg.many{padding:3px;gap:2px}}
+/* Each kind of log has its own colour from the logo; the entry switcher carries all of them in its border */
+.t-checkin{--tc:var(--follicular)} .t-body{--tc:var(--luteal)} .t-workout{--tc:var(--premenstrual)} .t-diet{--tc:var(--ovulatory)} .t-period{--tc:var(--menstrual)}
+.seg.tinted{border:2px solid transparent;background:linear-gradient(var(--sunk),var(--sunk)) padding-box,linear-gradient(90deg,var(--follicular),var(--luteal),var(--premenstrual),var(--menstrual)) border-box}
+.seg.tinted button{color:var(--ink);box-shadow:inset 0 -3px 0 var(--tc)}
+.seg.tinted button[aria-pressed="true"]{background:var(--tc);color:#13201C;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.seg.tinted button.t-checkin[aria-pressed="true"],.seg.tinted button.t-body[aria-pressed="true"],.seg.tinted button.t-workout[aria-pressed="true"],.seg.tinted button.t-period[aria-pressed="true"]{color:var(--on-phase)}
+.trk{border-top:3px solid var(--tc);padding-top:14px}
+.trk h3{color:color-mix(in srgb,var(--tc) 78%,var(--ink))}
+.trk .btn:not(.ghost){background:var(--tc);color:var(--on-phase);box-shadow:0 2px 0 color-mix(in srgb,var(--tc) 60%,#000)}
+.trk.t-diet .btn:not(.ghost){color:#13201C}
+.trk .btn:not(.ghost):disabled{opacity:.5}
+.entry[class*=" t-"] .ent-ic{background:color-mix(in srgb,var(--tc) 16%,var(--surface));color:var(--tc)}
+.entry[class*=" t-"]{border-left:4px solid var(--tc)}
+.water-total{display:flex;align-items:baseline;gap:10px}
+.water-total b{font-family:var(--f-num);font-size:34px;line-height:1;color:color-mix(in srgb,var(--tc,var(--ink)) 78%,var(--ink))}
+.water-total span{color:var(--muted);font-size:13.5px}
+.water-add{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.water-add .btn .opt{font-weight:500;color:inherit;opacity:.8}
+.water-l{display:flex;gap:6px;align-items:center}
+.water-l input{width:90px}
+.unit-l{color:var(--muted);font-weight:600}
 .deload{border-left:6px solid var(--primary)}
 .info{background:var(--sunk);border-radius:12px;padding:10px 12px;font-size:13.5px;color:var(--muted);display:grid;gap:6px}
 .info b{color:var(--ink)}
@@ -516,7 +537,7 @@ if (!window.htmPreact) {
 const { html, render, useState, useEffect, useMemo, useRef } = window.htmPreact;
 const WEB = !!window.PT_WEB;
 const STANDALONE = !!(window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
-const PT_VERSION = '23', PT_DATE = '29 Nov 2026';
+const PT_VERSION = '24', PT_DATE = '2 Dec 2026';
 /* iPhone ignores user-scalable=no, so pinch zoom is stopped here as well */
 document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', e => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
@@ -581,6 +602,7 @@ const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) =
 const f1 = x => (Math.round(x * 10) / 10).toFixed(1);
 const sgn = x => (x > 0.049 ? '+' : x < -0.049 ? '−' : '±') + f1(Math.abs(x));
 const fmtN = (x, dec) => x == null || isNaN(x) ? '–' : Number(x).toLocaleString('en-GB', { minimumFractionDigits: dec || 0, maximumFractionDigits: dec || 0 });
+const fmtL = x => (Math.round((x || 0) * 100) / 100).toLocaleString('en-GB', { maximumFractionDigits: 2 }) + ' l';
 const fmtMin = m => { m = Math.round(m || 0); const h = Math.floor(m / 60); return h ? h + ' h ' + pad(m % 60) : m + ' min'; };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
@@ -703,7 +725,9 @@ function makeBook(settings, days) {
     const n = (e.name || '').trim(); if (n) count[n] = (count[n] || 0) + 1;
   })));
   (settings.customExercises || []).forEach(n => { if (!(n in count)) count[n] = 0; });
-  const own = Object.keys(count).sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+  // My exercises: only names she added herself, never ones picked from the standard list.
+  const stdL = EXERCISES.map(e => e.toLowerCase());
+  const own = Object.keys(count).filter(n => !stdL.includes(n.toLowerCase())).sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
   const ownL = own.map(n => n.toLowerCase());
   const allEx = own.concat(EXERCISES.filter(e => !ownL.includes(e.toLowerCase()))).sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
   return {
@@ -1717,9 +1741,9 @@ function Chips({ items, value, onChange, multi }) {
   };
   return html`<div class="chips">${items.map(it => html`<button type="button" class="chip" aria-pressed=${on(it.k) ? 'true' : 'false'} onClick=${() => tap(it.k)}>${it.label}</button>`)}</div>`;
 }
-function Seg({ items, value, onChange, label }) {
-  return html`<div class=${'seg' + (items.length >= 5 ? ' many' : '')} role="group" aria-label=${label} style=${'--n:' + items.length}>
-    ${items.map(([k, l]) => html`<button type="button" aria-pressed=${value === k ? 'true' : 'false'} onClick=${() => onChange(k)}>${l}</button>`)}
+function Seg({ items, value, onChange, label, tint }) {
+  return html`<div class=${'seg' + (items.length >= 5 ? ' many' : '') + (tint ? ' tinted' : '')} role="group" aria-label=${label} style=${'--n:' + items.length}>
+    ${items.map(([k, l]) => html`<button type="button" class=${tint ? 't-' + k : null} aria-pressed=${value === k ? 'true' : 'false'} onClick=${() => onChange(k)}>${l}</button>`)}
   </div>`;
 }
 const phaseWeek = (k, day) => (k === 'follicular' || k === 'luteal') && day ? ' (week ' + Math.ceil(day / 7) + ')' : '';
@@ -2531,7 +2555,7 @@ function PeriodForm({ day, saveDay, toast, readOnly, model, np, book }) {
       <div class="field"><label class="lbl" for="pe-note">Note <span class="opt">optional</span></label>
         <textarea id="pe-note" value=${pnote} onInput=${e => setPnote(e.target.value)} placeholder="e.g. cramps eased after a walk"></textarea></div>
       ${err ? html`<p class="err">${err}</p>` : null}
-      <div><button class="btn ghost" disabled=${readOnly} onClick=${saveMore}>Save</button></div>
+      <div><button class="btn" disabled=${readOnly} onClick=${saveMore}>Save</button></div>
     </div>
     ${np && !np.inPeriod && np.daysUntil >= -10 ? html`<p class="hint">Next period expected around <b>${fmtDate(np.date)}</b> (usual cycle: ${model.st.avgLen} days).</p>` : null}
   </div>`;
@@ -2547,14 +2571,35 @@ function DietForm({ day, date, saveDay, toast, readOnly, en, book }) {
   const [cInt, setCInt] = useState(2);
   const [cNew, setCNew] = useState(null);
   const [prot, setProt] = useState('');
-  const [h2o, setH2o] = useState(day.h2o == null ? '' : String(day.h2o));
+  // Water adds up over the day: every cup (about 300 ml) or amount in litres is added to the total and kept in a small log, so the last one can be taken back.
+  const [water, setWater] = useState({ l: day.h2o || 0, log: day.h2oLog || [] });
+  const [wIn, setWIn] = useState(''); const [wErr, setWErr] = useState('');
+  const r2 = x => Math.round(x * 100) / 100;
+  const saveWater = async (next, msg) => {
+    setWater(next);
+    const d = clone(day);
+    Object.assign(d, { h2o: next.l > 0 ? next.l : null, h2oLog: next.log.length ? next.log : null });
+    if (await saveDay(d)) toast(msg);
+  };
+  const addWater = l => {
+    if (!(l > 0 && l <= 5)) return setWErr('Enter an amount in litres, for example 0.5.');
+    setWErr('');
+    const t = r2(clamp(water.l + l, 0, 15));
+    saveWater({ l: t, log: water.log.concat({ l: r2(l), t: date === todayISO() ? nowHM() : null }) }, '+' + fmtL(l) + ' water, ' + fmtL(t) + ' this day');
+    setWIn('');
+  };
+  const undoWater = () => {
+    const last = water.log[water.log.length - 1]; if (!last) return;
+    const t = r2(Math.max(0, water.l - last.l));
+    saveWater({ l: t, log: water.log.slice(0, -1) }, fmtL(last.l) + ' taken back, ' + fmtL(t) + ' this day');
+  };
   const [caf, setCaf] = useState(day.caffeine == null ? '' : String(day.caffeine));
   const [cafT, setCafT] = useState(day.lastCaffeine || '');
   const saveDrinks = async () => {
     const d = clone(day);
-    const w = num(h2o), c = num(caf);
-    Object.assign(d, { h2o: w == null ? null : clamp(w, 0, 10), caffeine: c == null ? null : Math.round(clamp(c, 0, 20)), lastCaffeine: c ? (cafT || null) : null });
-    if (await saveDay(d)) toast('Drinks saved');
+    const c = num(caf);
+    Object.assign(d, { caffeine: c == null ? null : Math.round(clamp(c, 0, 20)), lastCaffeine: c ? (cafT || null) : null });
+    if (await saveDay(d)) toast('Caffeine saved');
   };
   const protDay = dayProtein(day);
   const [supps, setSupps] = useState(day.supps || []);
@@ -2605,14 +2650,25 @@ function DietForm({ day, date, saveDay, toast, readOnly, en, book }) {
       <div class="kv"><span>Protein this day</span><b>${protDay != null ? fmtN(protDay) + ' g' : '–'}</b></div>
     </div>
     <div class="sub">
-      <h3>Water and caffeine</h3>
+      <h3>Water</h3>
+      <div class="water-total" aria-live="polite"><b>${fmtL(water.l)}</b><span>${date === todayISO() ? 'today' : 'this day'}${water.log.length ? ' · ' + water.log.length + (water.log.length === 1 ? ' entry' : ' entries') : ''}</span></div>
+      <div class="water-add">
+        <button type="button" class="btn" disabled=${readOnly} onClick=${() => addWater(0.3)}><${Icon} n="plus"/>1 cup <span class="opt">300 ml</span></button>
+        <div class="water-l">
+          <input id="dt-h2o" aria-label="Water in litres" type="number" inputmode="decimal" min="0" max="5" step="0.1" value=${wIn} onInput=${e2 => setWIn(e2.target.value)} onKeyDown=${e2 => { if (e2.key === 'Enter') addWater(num(wIn)); }} placeholder="e.g. 0.5"/>
+          <span class="unit-l">l</span>
+          <button type="button" class="btn" disabled=${readOnly} onClick=${() => addWater(num(wIn))}>Add</button>
+        </div>
+      </div>
+      ${wErr ? html`<p class="err">${wErr}</p>` : null}
+      ${water.log.length ? html`<div><button type="button" class="linkbtn small" disabled=${readOnly} onClick=${undoWater}>Take back the last ${fmtL(water.log[water.log.length - 1].l)}</button></div>` : null}
+      <h3>Caffeine</h3>
       <div class="row">
-        <div class="field"><label class="lbl" for="dt-h2o">Water <span class="opt">litres</span></label><input id="dt-h2o" type="number" inputmode="decimal" min="0" max="10" step="0.25" value=${h2o} onInput=${e2 => setH2o(e2.target.value)} placeholder="e.g. 2"/></div>
         <div class="field"><label class="lbl" for="dt-caf">Coffee, tea, energy drinks <span class="opt">cups</span></label><input id="dt-caf" type="number" inputmode="numeric" min="0" max="20" step="1" value=${caf} onInput=${e2 => setCaf(e2.target.value)} placeholder="e.g. 2"/></div>
         <div class="field"><label class="lbl" for="dt-caft">Last caffeine intake at</label><input id="dt-caft" type="time" value=${cafT} onInput=${e2 => setCafT(e2.target.value)}/></div>
       </div>
       <p class="hint">Caffeine after mid-afternoon often shortens deep sleep. PT sets your last cup against your sleep quality.</p>
-      <div><button class="btn ghost" disabled=${readOnly} onClick=${saveDrinks}>Save drinks</button></div>
+      <div><button class="btn" disabled=${readOnly} onClick=${saveDrinks}>Save caffeine</button></div>
     </div>
     <div class="sub">
       <h3>Supplements</h3>
@@ -2623,7 +2679,7 @@ function DietForm({ day, date, saveDay, toast, readOnly, en, book }) {
         <div class="field" style="max-width:240px"><label class="lbl" for="dt-sprot">Protein from supplements <span class="opt">grams</span></label><input id="dt-sprot" type="number" inputmode="numeric" min="0" step="5" value=${sProt} onInput=${e2 => setSProt(e2.target.value)} placeholder="e.g. 25"/></div>
       </div>
       <p class="hint">Shakes and bars count toward your protein for the day.</p>
-      <div><button class="btn ghost" disabled=${readOnly} onClick=${saveSupps}>Save supplements</button></div>
+      <div><button class="btn" disabled=${readOnly} onClick=${saveSupps}>Save supplements</button></div>
     </div>
     <div class="sub">
       <h3>Craving</h3>
@@ -2640,7 +2696,7 @@ function DietForm({ day, date, saveDay, toast, readOnly, en, book }) {
       </div>
       <${Scale} id="sc-int" label="How strong" labels=${INTENSITY} value=${cInt} onChange=${setCInt}/>
       ${cErr ? html`<p class="err">${cErr}</p>` : null}
-      <div><button class="btn ghost" disabled=${readOnly} onClick=${addCraving}>Add craving</button></div>
+      <div><button class="btn" disabled=${readOnly} onClick=${addCraving}>Add craving</button></div>
     </div>
   </div>`;
 }
@@ -3222,11 +3278,11 @@ function DaySummary({ day, date, days, saveDay, toast, readOnly, onEditWorkout, 
   const items = [];
   const pExtra = [day.pill === true ? 'pill taken' : day.pill === false ? 'pill not taken' : null, day.bbt != null ? day.bbt + ' °C' : null, day.ovTest ? 'ovulation test ' + (day.ovTest === 'pos' ? 'positive' : 'negative') : null, day.mucus ? 'mucus ' + (MUCUS.find(m => m.k === day.mucus) || { label: day.mucus }).label.toLowerCase() : null].filter(Boolean);
   const pSy = (day.symptoms || []).filter(k => SY[k] && SY[k].period);
-  if (female && (day.flow || pExtra.length || day.pNote || pSy.length)) items.push(html`<div class="entry"><span class="ent-ic" style="color:var(--menstrual)"><${Icon} n="drop"/></span>
+  if (female && (day.flow || pExtra.length || day.pNote || pSy.length)) items.push(html`<div class="entry t-period"><span class="ent-ic"><${Icon} n="drop"/></span>
     <div class="main"><span class="t">${day.flow ? 'Period' : 'Cycle'}</span><span class="s">${[day.flow ? cap(day.flow) : null].concat(pSy.map(k => SY[k].label), pExtra).filter(Boolean).join(' · ')}</span>
       ${day.pNote ? html`<span class="s">“${day.pNote}”</span>` : null}</div>
     <div class="acts">${readOnly ? null : html`<button class="btn small ghost" onClick=${() => onEdit('period')}>Edit</button>`}${delBtn('flow', d => { Object.assign(d, { flow: null, bbt: null, ovTest: null, mucus: null, pill: null, pNote: '' }); d.symptoms = (d.symptoms || []).filter(k => !(SY[k] && SY[k].period)); }, 'Cycle entries removed')}</div></div>`);
-  if (hasCheckin(day)) items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="face"/></span>
+  if (hasCheckin(day)) items.push(html`<div class="entry t-checkin"><span class="ent-ic"><${Icon} n="face"/></span>
     <div class="main"><span class="t">Check-in</span>
       <span class="s">${[day.mood != null ? 'Mood ' + day.mood + ' (' + MOOD[day.mood - 1].toLowerCase() + ')' : null, day.energy != null ? 'Energy ' + day.energy + ' (' + ENERGY[day.energy - 1].toLowerCase() + ')' : null, day.stress != null ? 'Stress ' + day.stress + ' (' + STRESS[day.stress - 1].toLowerCase() + ')' : null].filter(Boolean).join(' · ')}</span>
       ${day.sleep != null || day.sleepQ != null || day.bedtime ? html`<span class="s">${['Sleep', day.sleep != null ? day.sleep + ' h' : null, day.sleepQ != null ? SLEEPQ[day.sleepQ - 1].toLowerCase() : null, day.bedtime ? 'in bed ' + day.bedtime : null].filter(Boolean).join(' · ')}</span>` : null}
@@ -3235,14 +3291,14 @@ function DaySummary({ day, date, days, saveDay, toast, readOnly, onEditWorkout, 
       ${day.pain ? html`<span class="s">Pain: ${(day.pain.parts || []).map(k => (BODY_PARTS.concat(book.bodyParts || []).find(p => p.k === k) || { label: k }).label).join(', ')}${day.pain.level ? ' (' + PAIN_LEVEL[day.pain.level - 1].toLowerCase() + ')' : ''}${day.pain.note ? ' · ' + day.pain.note : ''}</span>` : null}
       ${day.note ? html`<span class="s">“${day.note}”</span>` : null}</div>
     <div class="acts">${readOnly ? null : html`<button class="btn small ghost" onClick=${() => onEdit('checkin')}>Edit</button>`}${delBtn('ci', d => { Object.assign(d, { mood: null, energy: null, stress: null, sleep: null, sleepQ: null, bedtime: null, steps: null, pain: null, note: '' }); d.symptoms = (d.symptoms || []).filter(k => SY[k] && SY[k].period); }, 'Check-in removed')}</div></div>`);
-  if (hasBody(day)) items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="scale"/></span>
+  if (hasBody(day)) items.push(html`<div class="entry t-body"><span class="ent-ic"><${Icon} n="scale"/></span>
     <div class="main"><span class="t">Body${day.body.weight != null ? ' · ' + day.body.weight + ' kg' : ''}</span>
       <span class="s">${BODY_FIELDS.filter(f => day.body[f.k] != null).map(f => f.label + ' ' + day.body[f.k] + (f.unit === 'level' ? '' : ' ' + f.unit)).concat(day.body.rhr != null ? ['Resting HR ' + day.body.rhr + ' bpm'] : [], day.body.hrv != null ? ['HRV ' + day.body.hrv + ' ms'] : []).join(' · ')}</span></div>
     <div class="acts">${readOnly ? null : html`<button class="btn small ghost" onClick=${() => onEdit('body')}>Edit</button>`}${delBtn('body', d => { d.body = null; }, 'Body values removed')}</div></div>`);
   (day.workouts || []).forEach(w => {
     const k = en.wKcal(w, date);
     const cmp = compareWorkout(w, date, days, book);
-    items.push(html`<div class=${"entry" + (editId === w.id ? " editing" : "")}><span class="ent-ic"><${Icon} n="dumbbell"/></span>
+    items.push(html`<div class=${"entry t-workout" + (editId === w.id ? " editing" : "")}><span class="ent-ic"><${Icon} n="dumbbell"/></span>
     <div class="main">${editId === w.id ? html`<span class="edit-tag">Editing now, see above</span>` : null}<span class="t">${w.name ? w.name + ' · ' : ''}${book.name(sportKey(w))}${w.time ? ' · ' + w.time : ''}</span>
       <span class="s">${['Rated ' + w.rating + ' (' + RATING[w.rating - 1].toLowerCase() + ')', w.duration ? w.duration + ' min' : null, w.rpe ? 'effort ' + w.rpe : null, k != null ? '≈ ' + fmtN(k) + ' kcal' + (w.kcalManual ? ' (yours)' : '') : null].filter(Boolean).join(' · ')}</span>
       ${exerciseLines(w).map(l => html`<span class="s">${l.head ? html`<b>${l.head}</b> ` : null}${l.text}</span>`)}
@@ -3251,16 +3307,16 @@ function DaySummary({ day, date, days, saveDay, toast, readOnly, onEditWorkout, 
       <div class="cmp">${cmp.map(l => html`<span>${l}</span>`)}</div></div>
     <div class="acts">${readOnly ? null : html`<button class="btn small ghost" onClick=${() => onEditWorkout(w.id)}>Edit</button>`}${delBtn('w' + w.id, d => { d.workouts = d.workouts.filter(x => x.id !== w.id); }, 'Workout deleted')}</div></div>`);
   });
-  (day.meals || []).forEach(m => items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="bowl"/></span>
+  (day.meals || []).forEach(m => items.push(html`<div class="entry t-diet"><span class="ent-ic"><${Icon} n="bowl"/></span>
     <div class="main"><span class="t">${ML[m.type] ? ML[m.type].label : 'Meal'}${m.time ? ' · ' + m.time : ''}</span><span class="s">${fmtN(m.kcal)} kcal${m.protein != null ? ' · ' + m.protein + ' g protein' : ''}${m.note ? ' · ' + m.note : ''}</span></div>
     <div class="acts">${delBtn('m' + m.id, d => { d.meals = d.meals.filter(x => x.id !== m.id); }, 'Meal deleted')}</div></div>`));
-  (day.cravings || []).forEach(c => items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="cookie"/></span>
+  (day.cravings || []).forEach(c => items.push(html`<div class="entry t-diet"><span class="ent-ic"><${Icon} n="cookie"/></span>
     <div class="main"><span class="t">${CR[c.type] ? CR[c.type].label : c.type} craving${c.time ? ' · ' + c.time : ''}</span><span class="s">${INTENSITY[(c.intensity || 1) - 1]}</span></div>
     <div class="acts">${delBtn('c' + c.id, d => { d.cravings = d.cravings.filter(x => x.id !== c.id); }, 'Craving deleted')}</div></div>`));
-  if (day.h2o != null || day.caffeine != null) items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="drop"/></span>
-    <div class="main"><span class="t">Drinks</span><span class="s">${[day.h2o != null ? day.h2o + ' l water' : null, day.caffeine != null ? plural(day.caffeine, 'caffeinated drink') + (day.lastCaffeine ? ', last at ' + day.lastCaffeine : '') : null].filter(Boolean).join(' · ')}</span></div>
-    <div class="acts">${delBtn('dr', d => { Object.assign(d, { h2o: null, caffeine: null, lastCaffeine: null }); }, 'Drinks removed')}</div></div>`);
-  if ((day.supps || []).length || day.suppProtein != null) items.push(html`<div class="entry"><span class="ent-ic"><${Icon} n="bowl"/></span>
+  if (day.h2o != null || day.caffeine != null) items.push(html`<div class="entry t-diet"><span class="ent-ic"><${Icon} n="drop"/></span>
+    <div class="main"><span class="t">Drinks</span><span class="s">${[day.h2o != null ? fmtL(day.h2o) + ' water' : null, day.caffeine != null ? plural(day.caffeine, 'caffeinated drink') + (day.lastCaffeine ? ', last at ' + day.lastCaffeine : '') : null].filter(Boolean).join(' · ')}</span></div>
+    <div class="acts">${delBtn('dr', d => { Object.assign(d, { h2o: null, h2oLog: null, caffeine: null, lastCaffeine: null }); }, 'Drinks removed')}</div></div>`);
+  if ((day.supps || []).length || day.suppProtein != null) items.push(html`<div class="entry t-diet"><span class="ent-ic"><${Icon} n="bowl"/></span>
     <div class="main"><span class="t">Supplements</span><span class="s">${(day.supps || []).map(k => suppLabel(k, book)).concat(day.suppProtein != null ? [day.suppProtein + ' g protein'] : []).join(' · ')}</span></div>
     <div class="acts">${readOnly ? null : html`<button class="btn small ghost" onClick=${() => onEdit('diet')}>Edit</button>`}${delBtn('sp', d => { Object.assign(d, { supps: null, suppProtein: null }); }, 'Supplements removed')}</div></div>`);
   const e = en.day(date);
@@ -3306,12 +3362,14 @@ function LogPage({ date, setDate, form, setForm, realDays, cx, np, saveDay, toas
         ${inf ? html`<${PhasePill} k=${inf.phase} day=${inf.day} extra=${'day ' + inf.day + (inf.estimated ? ' (est.)' : '')}/>` : null}
         ${date !== today ? html`<button class="linkbtn small" onClick=${() => setDate(today)}>Back to today</button>` : null}
       </div>
-      <${Seg} label="Entry type" value=${f} onChange=${k => { setForm(k); setEditId(null); }} items=${forms}/>
+      <${Seg} label="Entry type" tint=${true} value=${f} onChange=${k => { setForm(k); setEditId(null); }} items=${forms}/>
+      <div class=${'trk t-' + f}>
       ${f === 'checkin' ? html`<${CheckinForm} key=${'ci' + formKey} ...${props}/>` : null}
       ${f === 'body' ? html`<${BodyForm} key=${'bd' + formKey} ...${props} last=${lastBody}/>` : null}
       ${f === 'workout' ? html`<${WorkoutForm} key=${'wo' + formKey} ...${props} editId=${editId} history=${history} done=${() => setEditId(null)} onAddSport=${onAddSport} onAddExercise=${onAddExercise} findLast=${findLast} templates=${templates} onSaveTemplate=${onSaveTemplate} startTpl=${startTpl} onStarted=${onStarted}/>` : null}
       ${f === 'diet' ? html`<${DietForm} key=${'dt' + formKey} ...${props}/>` : null}
       ${f === 'period' ? html`<${PeriodForm} key=${'pe' + formKey} ...${props}/>` : null}
+      </div>
     </section>
     <${DaySummary} day=${day} date=${date} days=${realDays} saveDay=${saveDay} toast=${toast} readOnly=${readOnly} book=${book} en=${enLog} female=${female} editId=${f === "workout" ? editId : null}
       onEditWorkout=${id => { setForm('workout'); setEditId(id); scrollToTop(true); }}

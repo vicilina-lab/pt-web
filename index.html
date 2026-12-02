@@ -541,7 +541,7 @@ if (!window.htmPreact) {
 const { html, render, useState, useEffect, useMemo, useRef } = window.htmPreact;
 const WEB = !!window.PT_WEB;
 const STANDALONE = !!(window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
-const PT_VERSION = '26', PT_DATE = '2 Dec 2026';
+const PT_VERSION = '27', PT_DATE = '2 Dec 2026';
 /* iPhone ignores user-scalable=no, so pinch zoom is stopped here as well */
 document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', e => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
@@ -2741,21 +2741,29 @@ function DietForm({ day, date, saveDay, toast, readOnly, en, book }) {
 function ExercisePicker({ value, onChange, book, onAddExercise }) {
   const [adding, setAdding] = useState(false);
   const [txt, setTxt] = useState('');
+  const before = useRef(value || '');
+  const cancelling = useRef(false);
   const known = book.own.concat(book.common);
   const inList = !value || known.some(n => n.toLowerCase() === value.toLowerCase());
+  const tidy = s => s.trim().replace(/\s+/g, ' ');
+  // The name counts as soon as it is typed, and goes into My exercises when the field is left,
+  // so moving straight on to weight and reps no longer loses it.
   const add = () => {
-    const t = txt.trim().replace(/\s+/g, ' ');
-    if (!t) return;
+    const t = tidy(txt);
+    if (!t) { setAdding(false); return; }
     const ex = known.find(n => n.toLowerCase() === t.toLowerCase());
     if (!ex) onAddExercise(t);
     onChange(ex || t); setAdding(false); setTxt('');
   };
+  const typed = v => { setTxt(v); const t = tidy(v); onChange(t || before.current); };
+  const cancel = () => { cancelling.current = false; onChange(before.current); setAdding(false); setTxt(''); };
   if (adding) return html`<div class="ex-top">
-    <input aria-label="New exercise name" placeholder="New exercise, e.g. Cable kickback" value=${txt} onInput=${e => setTxt(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') add(); }}/>
+    <input aria-label="New exercise name" placeholder="New exercise, e.g. Cable kickback" value=${txt} autoFocus
+      onInput=${e => typed(e.target.value)} onBlur=${() => { if (!cancelling.current) add(); }} onKeyDown=${e => { if (e.key === 'Enter') add(); }}/>
     <button type="button" class="btn small" onClick=${add}>Add</button>
-    <button type="button" class="btn small ghost" onClick=${() => setAdding(false)}>Cancel</button>
+    <button type="button" class="btn small ghost" onPointerDown=${() => { cancelling.current = true; }} onClick=${cancel}>Cancel</button>
   </div>`;
-  return html`<select aria-label="Exercise" value=${value || ''} onChange=${e => { const v = e.target.value; if (v === '__new') { setAdding(true); return; } onChange(v); }}>
+  return html`<select aria-label="Exercise" value=${value || ''} onChange=${e => { const v = e.target.value; if (v === '__new') { before.current = value || ''; setAdding(true); return; } onChange(v); }}>
     <option value="">Choose an exercise</option>
     ${!inList ? html`<option value=${value}>${value}</option>` : null}
     ${book.own.length ? html`<optgroup label="My exercises">${book.own.map(n => html`<option value=${n}>${n}</option>`)}</optgroup>` : null}
@@ -3134,6 +3142,9 @@ function WorkoutForm({ day, date, editId, done, saveDay, toast, readOnly, histor
   const pickSport = k => { setSport(k); if (k === 'gym') setShowEx(true); if (tpl && tpl.sport !== k) setTplId(null); };
   const save = async () => {
     if (!rating) { setErr('Rate how the session went (1–5) to save it.'); return; }
+    if (showEx && exs.some(e => !(e.name || '').trim() && e.sets.some(s => num(s.kg) != null || num(s.reps) != null || num(s.secs) != null))) {
+      setErr('One exercise has weights or reps but no name. Choose or type its name, or remove it, so nothing gets lost.'); return;
+    }
     const own = kcalMode === 'enter' ? num(kcalOwn) : null;
     const w = {
       id: ex0 ? ex0.id : uid(), sport, time: noTime || !time ? null : time, duration: num(duration), rating, rpe,
